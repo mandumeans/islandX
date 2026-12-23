@@ -752,8 +752,10 @@
         + (v.health <= 20 ? ' critical' : '')
         + (isLeader ? ' leader' : (isRep ? ' rep' : ''));
 
+      var accentColor = isLeader ? '#ffd166' : (v.health <= 20 ? '#e63946' : (FACTION_CSS[v.faction] || '#adb5bd'));
       var portrait = createPortraitEl(v, 32);
-      portrait.style.borderColor = isLeader ? '#ffd166' : (FACTION_CSS[v.faction] || '#adb5bd');
+      portrait.style.borderColor = accentColor;
+      card.style.borderLeftColor = accentColor;
 
       var info = document.createElement('div');
       info.className = 'roster-info';
@@ -761,31 +763,32 @@
       nameEl.className = 'roster-name';
       setBadgeTitle(nameEl, v, v.name + (getRomanceTag(v) ? ' ' + getRomanceTag(v) : ''));
 
+      var compactRoster = isMobileTouch();
       var liveAct = (activeScene && activeScene.getLiveActionLabel) ? activeScene.getLiveActionLabel(v.id) : null;
       var actEl = document.createElement('div');
       actEl.className = 'roster-act';
       if (v.health <= 20) {
-        actEl.textContent = '🚨 위독 · ' + (v.lastDamageCause || '체력 저하');
+        actEl.textContent = compactRoster ? '🚨 위독' : ('🚨 위독 · ' + (v.lastDamageCause || '체력 저하'));
       } else if (state.civilWar.active && v.activity === 'FIGHT') {
         actEl.textContent = v.faction === FACTION_TYPES.RESISTANCE ? '⚔ 반란 교전' : '⚔ 교전 중';
       } else if (v.faction === FACTION_TYPES.RESISTANCE) {
-        actEl.textContent = '⚔ 반란' + (v.rebellionReason ? ' · ' + v.rebellionReason : '');
+        actEl.textContent = compactRoster ? '⚔ 반란' : ('⚔ 반란' + (v.rebellionReason ? ' · ' + v.rebellionReason : ''));
       } else if (v.rebellionStage === 'AGITATION') {
         actEl.textContent = '🔥 선동 중';
       } else if (v.rebellionStage === 'SABOTAGE') {
         actEl.textContent = '⚠ 태업';
       } else if (v.isQuarantined) {
-        actEl.textContent = '🚧 격리 · 전염병';
+        actEl.textContent = compactRoster ? '🚧 격리' : '🚧 격리 · 전염병';
       } else if (v.isSick) {
-        actEl.textContent = '☣ 감염 · ' + (liveAct || ACTION_LABEL[v.activity] || Spec.roles[v.role].label);
+        actEl.textContent = compactRoster ? '☣ 감염' : ('☣ 감염 · ' + (liveAct || ACTION_LABEL[v.activity] || Spec.roles[v.role].label));
       } else if (v.isIsolated) {
-        actEl.textContent = '고립 · ' + (liveAct || ACTION_LABEL[v.activity] || Spec.roles[v.role].label);
+        actEl.textContent = compactRoster ? '고립' : ('고립 · ' + (liveAct || ACTION_LABEL[v.activity] || Spec.roles[v.role].label));
       } else {
         var dirKey = v.workDirective || 'AUTO';
         var dirTag = (dirKey !== 'AUTO' && DIRECTIVE_META[dirKey]) ? (DIRECTIVE_META[dirKey].icon + ' ') : '';
         var roleTag = ROLE_SHORT[v.role] || '미정';
         var liveTxt = liveAct || ACTION_LABEL[v.activity] || Spec.roles[v.role].label;
-        actEl.textContent = '[' + roleTag + '] ' + dirTag + liveTxt;
+        actEl.textContent = compactRoster ? (dirTag + liveTxt) : ('[' + roleTag + '] ' + dirTag + liveTxt);
       }
 
       var hp = document.createElement('div');
@@ -813,6 +816,10 @@
       card.addEventListener('click', function () {
         Audio.unlock();
         Audio.playClick();
+        if (isMobileTouch() && followedVillagerId === v.id) {
+          openVillagerInspector(v.id);
+          return;
+        }
         followedVillagerId = v.id;
         if (activeScene) activeScene.focusVillager(v.id);
         updateRoster();

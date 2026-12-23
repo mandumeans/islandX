@@ -1750,4 +1750,58 @@ dialog.modal-work {
   #game-root.mobile-immersive .bottom-bar {
     bottom: max(2px, env(safe-area-inset-bottom));
   }
+
+  .roster-wrap {
+    top: max(46px, calc(env(safe-area-inset-top) + 42px));
+    right: max(5px, env(safe-area-inset-right));
+    bottom: max(76px, calc(env(safe-area-inset-bottom) + 70px));
+    width: 96px;
+    gap: 3px;
+  }
+
+  .colony-dir-bar {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 2px;
+  }
+
+  .dir-btn {
+    padding: 2px 3px;
+    font-size: 9.5px;
+  }
+
+  .roster-rail {
+    gap: 3px;
+  }
+
+  .roster-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1px;
+    padding: 3px 6px;
+    border-radius: 7px;
+    border-left-width: 3px;
+  }
+
+  .roster-card .roster-portrait,
+  .roster-card .roster-hp,
+  .roster-card .roster-detail-btn {
+    display: none;
+  }
+
+  .roster-name {
+    font-size: 10.5px;
+    line-height: 1.2;
+  }
+
+  .roster-act {
+    font-size: 9.5px;
+    line-height: 1.2;
+  }
+}
+
+@media (max-width: 560px) {
+  .roster-wrap {
+    width: 88px;
+  }
 }
