@@ -2,5 +2,11 @@ node_modules/
 .DS_Store
 Thumbs.db
 *.tmp
-logs/*
-!logs/.gitkeep
+*.log
+logs/
+
+# Agent harness files
+.agents/
+AGENTS.md
+GEMINI.md
+run-harness.cmd
