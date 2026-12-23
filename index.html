@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>islandX</title>
+  <link rel="stylesheet" href="src/style.css" />
+</head>
+<body>
+  <div id="game-root">
+    <div id="phaser-container"></div>
+
+    <div class="hud-layer">
+      <!-- 상단 슬림 바 (OS 폰트 무의존 인라인 컬러 SVG 아이콘) -->
+      <header class="top-bar hud-interactive">
+        <div class="hud-group">
+          <span id="hud-day" class="badge">Day 0</span>
+          <span id="hud-clock" class="badge badge-clock">06:00</span>
+          <span id="hud-era" class="badge badge-era">표류 초기</span>
+          <span id="hud-endless-badge" class="badge badge-endless hidden">엔딩 이후</span>
+          <span id="hud-closed-badge" class="badge badge-closed hidden" title="표류자 거절 정책">🚫 쇄국</span>
+          <button id="hud-regime" class="hud-btn badge-regime" title="지도자 위치 보기">민주</button>
+          <button id="btn-regime-reform" class="hud-btn teal hidden" title="체제 개혁 의제 상정">체제 개혁</button>
+          <button id="btn-rebel-tribe" class="hud-btn badge-rebel hidden" title="독립 부족 첩보 · 외교">🎭 <b id="hud-rebel-count">0</b></button>
+          <span id="hud-weather" class="badge badge-weather" aria-label="날씨"><svg class="ix-ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4" fill="#ffd166"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M13 3l-1.5 1.5M4.5 11.5L3 13" stroke="#ffd166" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+          <span id="hud-pop" class="badge"><svg class="ix-ico" viewBox="0 0 16 16"><circle cx="6" cy="5.5" r="2.5" fill="#90e0ef"/><path d="M2 13c0-2.5 1.8-4 4-4s4 1.5 4 4" fill="#4ea8de"/><circle cx="11.2" cy="6.2" r="2" fill="#ffd5ab"/><path d="M9.5 13c.2-1.8 1.2-3 2.5-3 1.4 0 2.5 1.2 2.5 3" fill="#f4a261"/></svg><b id="hud-pop-num">10</b></span>
+        </div>
+
+        <div id="hud-res-strip" class="res-strip" title="자원">
+          <span class="res-pill"><svg class="ix-ico" viewBox="0 0 16 16"><ellipse cx="8.5" cy="8" rx="5" ry="3.8" fill="#e07a5f"/><circle cx="10.2" cy="7.2" r="1.2" fill="#f6efe2"/><path d="M2.5 9.5l2.2-1.2" stroke="#f6efe2" stroke-width="2" stroke-linecap="round"/></svg><b id="res-food">45</b></span>
+          <span class="res-pill"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M8 2C8 2 3.5 7 3.5 10a4.5 4.5 0 009 0C12.5 7 8 2 8 2z" fill="#4ea8de"/><circle cx="6.6" cy="10.2" r="1.1" fill="#caf0f8"/></svg><b id="res-water">45</b></span>
+          <span class="res-pill"><svg class="ix-ico" viewBox="0 0 16 16"><rect x="2.5" y="6" width="11" height="4.5" rx="2" fill="#9c6644"/><ellipse cx="3.2" cy="8.25" rx="1.5" ry="2.25" fill="#ddb892"/><path d="M6.5 6.5h4M7.5 8.8h4" stroke="#7f4f24" stroke-width="1"/></svg><b id="res-wood">20</b></span>
+          <span class="res-pill" id="res-stone-pill" title="석재"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M3 11.5L5.2 5l4.6-1 3.2 4.5-1.5 3.5-8.5-.5z" fill="#9ea7ad"/><path d="M5.2 5l4.6-1 1.4 3.5-5.5.8L5.2 5z" fill="#cfd6db"/></svg><b id="res-stone">0</b></span>
+          <span class="res-pill"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M12.5 2.5L6.2 8.8l1 1 6.3-6.3-1-1z" fill="#dfe7ec"/><path d="M4.5 8.5l3 3" stroke="#f4a261" stroke-width="1.8" stroke-linecap="round"/><path d="M5.5 10.5L3 13" stroke="#b07d4f" stroke-width="2" stroke-linecap="round"/></svg><b id="res-weapons">0</b></span>
+          <span class="res-pill res-extra"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M3 12c2-6 8-6 10-8M3 8c3 4 7 4 10-2" fill="none" stroke="#8ecae6" stroke-width="1.8" stroke-linecap="round"/></svg><b id="res-fiber">15</b></span>
+          <span class="res-pill res-extra"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M8 13V5M8 9c-3 0-4.5-2-4.5-4.5C6 4.5 8 6 8 9zM8 8c3 0 4.5-2 4.5-4.5C10 3.5 8 5 8 8z" fill="#52b788" stroke="#2d6a4f" stroke-width="1"/></svg><b id="res-herb">8</b></span>
+          <span class="res-pill res-extra"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M4 3h8l1.2 4-1.2 6H4L2.8 7 4 3z" fill="#bc8a5f" stroke="#7f4f24" stroke-width="1"/></svg><b id="res-hide">6</b></span>
+          <span class="res-pill res-extra" id="hud-freshness-pill" title="식량 신선도">🍃<b id="hud-freshness">92</b></span>
+          <span class="res-pill res-extra" id="hud-eco-pill" title="생태/산업">🌲<b id="hud-eco">100</b></span>
+          <span class="res-pill res-extra hidden" id="hud-taboo-pill" title="각인된 금기">🕯<b id="hud-taboos">0</b></span>
+          <span class="res-pill gauge-pill clickable" id="hud-build-pill" title="건설 진행도">🔨<b id="hud-build-val">0/40</b><span class="mini-gauge"><i id="hud-build-fill" class="mini-gauge-fill build"></i></span></span>
+          <span class="res-pill gauge-pill" id="hud-craft-pill" title="제작력">🛠<b id="hud-craft-val">10</b><span class="mini-gauge"><i id="hud-craft-fill" class="mini-gauge-fill craft"></i></span></span>
+        </div>
+
+        <div class="hud-group">
+          <span class="badge"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M8 1.8c1.5 2.4 4.2 4 4.2 7.2a4.2 4.2 0 11-8.4 0c0-2 1.2-3.4 2.2-4.6-.1 1.4.8 2 1.3 2-.2-1.8.1-3.3.7-4.6z" fill="#ff7b00"/><path d="M8 7c1 1.2 2 2.2 2 3.6a2 2 0 11-4 0C6 9.2 7 8.2 8 7z" fill="#ffe169"/></svg><b id="hud-fire">70</b></span>
+          <span class="badge"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M8 1.5l1.8 4.4L14.2 8l-4.4 1.8L8 14.5l-1.8-4.7L1.8 8l4.4-2.1L8 1.5z" fill="#ffe066"/></svg><b id="hud-power">40</b></span>
+          <div class="hud-group" id="speed-controls">
+            <button class="hud-btn icon-btn" data-speed="0" title="일시정지 (Space)"><svg class="ix-ico" viewBox="0 0 16 16"><rect x="3.5" y="2.5" width="3.2" height="11" rx="1" fill="currentColor"/><rect x="9.3" y="2.5" width="3.2" height="11" rx="1" fill="currentColor"/></svg></button>
+            <button class="hud-btn" data-speed="0.5" title="느리게 (1)">0.5x</button>
+            <button class="hud-btn active" data-speed="1" title="보통 (2)">1x</button>
+            <button class="hud-btn" data-speed="2" title="빠르게 (3)">2x</button>
+            <button class="hud-btn" data-speed="4" title="초고속 (4)">4x</button>
+            <button id="btn-step-tick" class="hud-btn" title="1일 진행">+1일</button>
+          </div>
+          <span id="hud-paused-pill" class="badge badge-paused hidden">정지</span>
+          <button id="hud-war-pill" class="hud-btn badge-war hidden" title="전장으로 이동">⚔ 내전</button>
+          <button id="btn-open-log" class="hud-btn" title="로그 보기 (L)"><svg class="ix-ico" viewBox="0 0 16 16"><rect x="3" y="2.5" width="10" height="11.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="5.5" y="1.2" width="5" height="2.4" rx="0.7" fill="currentColor"/><path d="M5.5 6.8h5M5.5 9.3h5M5.5 11.8h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg> 로그</button>
+          <button id="btn-mute" class="hud-btn icon-btn" title="소리"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M3 6h2.8l3.7-3v10l-3.7-3H3V6z" fill="currentColor"/><path d="M11.6 5.2a4 4 0 010 5.6M13.3 3.6a6.2 6.2 0 010 8.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
+        </div>
+      </header>
+
+      <!-- 위독 경고 & 응급 처치 바 -->
+      <div id="critical-alert-bar" class="critical-bar hud-interactive hidden">
+        <button id="crit-text" class="crit-text" type="button"></button>
+        <div class="crit-actions">
+          <button id="btn-crit-survive" class="hud-btn crit-btn" type="button">🛡 생존 집중</button>
+          <button id="btn-crit-work" class="hud-btn crit-btn warn" type="button">⚒ 계속 근무</button>
+        </div>
+      </div>
+
+      <!-- 블랙 유머 추방 / 해안 봉쇄 포고 배너 -->
+      <div id="humor-notice-bar" class="humor-notice hud-interactive hidden">
+        <div class="humor-notice-body">
+          <div id="humor-notice-title" class="humor-notice-title"></div>
+          <div id="humor-notice-msg" class="humor-notice-msg"></div>
+        </div>
+        <button id="btn-humor-notice-close" class="hud-btn active" type="button">확인</button>
+      </div>
+
+      <!-- 우측 생존자 로스터 & 전체 행동 지침 -->
+      <div class="roster-wrap hud-interactive">
+        <div id="colony-directive-bar" class="colony-dir-bar" title="전체 행동 지침">
+          <button class="hud-btn dir-btn active" data-colony-dir="AUTO" title="전체 자율">🤖 자율</button>
+          <button class="hud-btn dir-btn" data-colony-dir="SURVIVE" title="전체 생존 집중">🛡</button>
+          <button class="hud-btn dir-btn" data-colony-dir="WORK" title="전체 근무">⚒</button>
+          <button class="hud-btn dir-btn" data-colony-dir="REST" title="전체 휴식">💤</button>
+        </div>
+        <aside id="survivor-roster" class="roster-rail" aria-label="생존자 목록"></aside>
+      </div>
+
+      <!-- 좌하단 엄지 컨트롤 -->
+      <nav class="bottom-left hud-interactive">
+        <div class="dock">
+          <button class="hud-btn active" data-branch="RAFT"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M8 2v8M8 2.5l4.8 6.5H8z" fill="#f6efe2"/><path d="M7.2 3.8L3.8 9h3.4z" fill="#ffe3bd"/><path d="M2 10.5h12l-1.8 3H3.8L2 10.5z" fill="#b07d4f"/><path d="M1.5 14c1.2-.8 2.4.8 3.6 0s2.4.8 3.6 0 2.4.8 3.6 0 2 .8 2.2 0" fill="none" stroke="#4ea8de" stroke-width="1.2" stroke-linecap="round"/></svg> 뗏목 <span id="prog-raft" class="branch-progress">0/4</span></button>
+          <button class="hud-btn teal" data-branch="PALACE"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M2.5 5h2v2h2V5h3v2h2V5h2v8.5h-11V5z" fill="#cfd6db"/><path d="M6.5 13.5v-3a1.5 1.5 0 013 0v3h-3z" fill="#7f4f24"/><path d="M8 1.5v3.5M8 1.8l2.6 1-2.6 1" fill="#e63946" stroke="#e63946" stroke-width="0.9"/></svg> 왕궁 <span id="prog-palace" class="branch-progress">0/4</span></button>
+          <button id="btn-launch-raft-dock" class="hud-btn raft-launch-btn hidden" title="완성된 뗏목으로 출항">⛵ 출항</button>
+          <button id="btn-open-work" class="hud-btn" title="업무 배정 (W)"><svg class="ix-ico" viewBox="0 0 16 16"><rect x="3" y="2.5" width="10" height="11.5" rx="1.6" fill="#2a3d45" stroke="#ffd5ab" stroke-width="1.2"/><rect x="5.5" y="1.4" width="5" height="2.2" rx="0.8" fill="#ffd5ab"/><path d="M5.5 6.8h5M5.5 9.5h5M5.5 12h3.5" stroke="#9bf6e8" stroke-width="1.2" stroke-linecap="round"/></svg> 업무 배정</button>
+          <button id="btn-open-family" class="hud-btn">🌳 가계도</button>
+        </div>
+        <div class="dock" id="zone-controls">
+          <button class="hud-btn" data-zone="COAST">해변</button>
+          <button class="hud-btn" data-zone="FOREST">숲</button>
+          <button class="hud-btn" data-zone="PLAZA">광장</button>
+          <button class="hud-btn" data-zone="HIGHLAND">고지대</button>
+          <button class="hud-btn" data-zone="HIDEOUT">은신처</button>
+          <button id="btn-zoom-out" class="hud-btn">−</button>
+          <button id="btn-zoom-in" class="hud-btn">+</button>
+          <button id="btn-zoom-fit" class="hud-btn">전체</button>
+        </div>
+      </nav>
+
+      <!-- 우하단 엄지 컨트롤 -->
+      <aside class="bottom-right hud-interactive">
+        <div id="event-toast" class="event-toast hidden"></div>
+        <div class="dock">
+          <button class="hud-btn power-btn" data-power="BLESS_HARVEST">🌾 <span class="power-cost">18</span></button>
+          <button class="hud-btn power-btn" data-power="CALM_SPIRITS">🕊 <span class="power-cost">20</span></button>
+          <button class="hud-btn power-btn" data-power="MIRACLE_PROGRESS">⚡ <span class="power-cost">25</span></button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 오프닝 서사 & 정치 체제 선택 모달 -->
+  <dialog id="modal-regime" class="ix-modal">
+    <div id="intro-step-story">
+      <div class="modal-header">
+        <h2 class="modal-title">islandX</h2>
+        <span class="badge badge-era">프롤로그</span>
+      </div>
+      <div class="intro-story">
+        <p>거센 폭풍이 멎은 새벽, 부서진 선체와 함께 열 명이 낯선 무인도 해변으로 떠밀려 왔습니다.</p>
+        <p>당신은 이 섬을 내려다보는 보이지 않는 존재입니다. 바람에 흔들리는 모닥불 너머로, 사람들은 아직 누구를 믿어야 할지조차 모릅니다.</p>
+        <p>이들이 살아남아 바다를 건널지, 숲에 왕국을 세울지, 혹은 서로를 물어뜯을지 — 이제 첫 번째 질서가 내려질 시간입니다.</p>
+      </div>
+      <button id="btn-intro-next" class="hud-btn active" style="width: 100%; padding: 10px;">해변을 내려다보기</button>
+    </div>
+
+    <div id="intro-step-regime" class="hidden">
+      <div class="modal-header">
+        <h2 class="modal-title">첫 번째 질서</h2>
+        <button id="btn-intro-back" class="hud-btn">← 이전</button>
+      </div>
+      <div id="intro-gender-bar" class="gender-picker">
+        <span class="gender-label male">♂ 남</span>
+        <button id="btn-male-minus" class="hud-btn" style="padding:2px 8px;">−</button>
+        <b id="intro-male-val" class="gender-val male">5</b>
+        <button id="btn-male-plus" class="hud-btn" style="padding:2px 8px;">+</button>
+        <span class="gender-sep">·</span>
+        <span class="gender-label female">♀ 여</span>
+        <b id="intro-female-val" class="gender-val female">5</b>
+      </div>
+      <p class="modal-subtitle">생존자들에게 어떤 질서를 허락하시겠습니까?</p>
+      <div class="regime-grid">
+        <button class="regime-card" data-regime="DEMOCRACY">
+          <span>⚖️</span>
+          <span>민주주의</span>
+          <span class="regime-tag">모두의 목소리</span>
+        </button>
+        <button class="regime-card" data-regime="AUTOCRACY">
+          <span>👑</span>
+          <span>독재</span>
+          <span class="regime-tag">한 사람의 의지</span>
+        </button>
+        <button class="regime-card" data-regime="REPUBLIC">
+          <span>🏛️</span>
+          <span>공화정</span>
+          <span class="regime-tag">소수의 합의</span>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 의제 / 장례 / 식인 투표 모달 -->
+  <dialog id="modal-vote" class="ix-modal">
+    <div class="modal-header">
+      <h2 id="vote-title" class="modal-title"></h2>
+      <span id="vote-tag" class="badge badge-era"></span>
+    </div>
+    <div id="vote-art-wrap" class="cutscene-art-wrap vote-art-wrap hidden">
+      <img id="vote-art-img" class="cutscene-art-img" alt="긴급 사건 장면" />
+    </div>
+    <div id="vote-death-banner" class="vote-death-banner hidden"></div>
+    <div id="vote-target-card" class="vote-target-card hidden"></div>
+    <div id="vote-proposer" class="vote-proposer hidden">
+      <div class="vote-proposer-head">
+        <span class="badge">발의</span>
+        <b id="vote-proposer-name"></b>
+      </div>
+      <p id="vote-proposer-reason" class="vote-proposer-reason"></p>
+    </div>
+    <div id="vote-options"></div>
+  </dialog>
+
+  <!-- 2세 출산 모달 -->
+  <dialog id="modal-birth" class="ix-modal">
+    <div class="modal-header">
+      <h2 id="birth-title" class="modal-title">👶 2세 탄생</h2>
+      <span id="birth-parents" class="badge"></span>
+    </div>
+    <div id="birth-lineage" class="birth-lineage"></div>
+    <div class="modal-row">
+      <input id="birth-name-input" class="ix-input" maxlength="12" placeholder="이름" />
+    </div>
+    <div id="birth-src-legend" class="birth-src-legend">🔵 ★ 희귀 · 🟣 ★★ 영웅 · 🟡 ★★★ 전설 · 🔴 ★★★★ 불사</div>
+    <div id="birth-traits" class="trait-grid"></div>
+    <div id="birth-prob-row" class="birth-prob-row">
+      <span id="birth-inherit-prob"></span>
+      <span id="birth-risk-prob"></span>
+    </div>
+    <div class="risk-meter">
+      <div id="birth-risk-fill" class="risk-fill" style="width: 0%"></div>
+    </div>
+    <button id="btn-birth-confirm" class="hud-btn active" style="width: 100%; padding: 9px;">탄생</button>
+  </dialog>
+
+  <!-- 주민 인스펙터 모달 -->
+  <dialog id="modal-villager" class="ix-modal modal-villager">
+    <div class="modal-header">
+      <h2 id="vil-title" class="modal-title"></h2>
+      <button id="btn-vil-close" class="hud-btn">✕</button>
+    </div>
+    <div class="vil-tabs">
+      <button id="tab-vil-info" class="hud-btn active" type="button">기본 정보</button>
+      <button id="tab-vil-log" class="hud-btn" type="button">생각 · 발언</button>
+    </div>
+    <div id="vil-panel-info">
+      <div class="modal-row">
+        <input id="vil-rename-input" class="ix-input" maxlength="12" />
+        <button id="btn-vil-rename" class="hud-btn active">개명</button>
+      </div>
+      <div class="vil-sec"><div class="vil-sec-title">신분 · 성향</div><div id="vil-meta" class="modal-row"></div></div>
+      <div class="vil-sec"><div class="vil-sec-title">능력치</div>
+        <div class="stat-grid">
+          <div class="stat-box"><div id="stat-str" class="stat-val">10</div><div class="stat-lbl">힘</div></div>
+          <div class="stat-box"><div id="stat-dex" class="stat-val">10</div><div class="stat-lbl">솜씨</div></div>
+          <div class="stat-box"><div id="stat-cha" class="stat-val">10</div><div class="stat-lbl">매력</div></div>
+          <div class="stat-box"><div id="stat-wil" class="stat-val">10</div><div class="stat-lbl">정신력</div></div>
+        </div>
+      </div>
+      <div class="vil-sec"><div class="vil-sec-title">상태</div><div id="vil-vitals" class="modal-row"></div></div>
+      <div class="vil-sec"><div class="vil-sec-title">행동 지침</div><div id="vil-directive" class="modal-row"></div></div>
+      <div class="vil-sec"><div class="vil-sec-title">역할</div><div id="vil-roles" class="modal-row"></div></div>
+      <div class="vil-sec" id="vil-sec-traits"><div class="vil-sec-title">형질 · 항체</div><div id="vil-traits" class="modal-row"></div></div>
+      <div class="vil-sec" id="vil-sec-items"><div class="vil-sec-title">장비 · 소지품</div><div id="vil-items" class="modal-row"></div></div>
+      <div class="vil-sec" id="vil-sec-votes"><div class="vil-sec-title">최근 투표</div><div id="vil-votes" class="modal-row"></div></div>
+      <div class="vil-sec" id="vil-sec-relations"><div class="vil-sec-title">인간관계</div><div id="vil-relations" class="modal-row"></div></div>
+    </div>
+    <div id="vil-panel-log" class="hidden">
+      <div class="vil-sec"><div class="vil-sec-title">지금 마음</div><div id="vil-mind-now" class="vil-mind-card"></div></div>
+      <div class="vil-sec"><div class="vil-sec-title">발언 · 생각 기록</div><div id="vil-thought-list" class="vil-thought-list"></div></div>
+    </div>
+  </dialog>
+
+  <!-- 분기 테크 트리 모달 -->
+  <dialog id="modal-tech" class="ix-modal modal-tech">
+    <div class="modal-header">
+      <div class="hud-group">
+        <button id="tab-tech-raft" class="hud-btn active" data-tech-tab="RAFT"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M8 2v8M8 2.5l4.8 6.5H8z" fill="#f6efe2"/><path d="M7.2 3.8L3.8 9h3.4z" fill="#ffe3bd"/><path d="M2 10.5h12l-1.8 3H3.8L2 10.5z" fill="#b07d4f"/><path d="M1.5 14c1.2-.8 2.4.8 3.6 0s2.4.8 3.6 0 2.4.8 3.6 0 2 .8 2.2 0" fill="none" stroke="#4ea8de" stroke-width="1.2" stroke-linecap="round"/></svg> 뗏목 탈출</button>
+        <button id="tab-tech-palace" class="hud-btn teal" data-tech-tab="PALACE"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M2.5 5h2v2h2V5h3v2h2V5h2v8.5h-11V5z" fill="#cfd6db"/><path d="M6.5 13.5v-3a1.5 1.5 0 013 0v3h-3z" fill="#7f4f24"/><path d="M8 1.5v3.5M8 1.8l2.6 1-2.6 1" fill="#e63946" stroke="#e63946" stroke-width="0.9"/></svg> 왕궁 정착</button>
+      </div>
+      <div class="hud-group">
+        <button id="btn-tech-prioritize" class="hud-btn">우선 노선 지정</button>
+        <button id="btn-tech-close" class="hud-btn">✕</button>
+      </div>
+    </div>
+    <div id="tech-tree-nodes" class="tech-tree"></div>
+  </dialog>
+
+  <dialog id="modal-family" class="ix-modal modal-family">
+    <div class="modal-header"><h2 class="modal-title">가계도</h2><div class="hud-group"><span id="family-era" class="badge"></span><button id="btn-family-zoom-out" class="hud-btn" title="축소">−</button><button id="btn-family-zoom-reset" class="hud-btn" title="기본 크기">100%</button><button id="btn-family-zoom-in" class="hud-btn" title="확대">+</button><button id="btn-family-reform" class="hud-btn teal hidden">체제 개혁 상정</button><button id="btn-family-close" class="hud-btn">✕</button></div></div>
+    <div class="family-legend">□♂ / ○♀ 성별 · ━♥━ 혼인 · 직각선 혈연 · ⚡ 세대 갈등 · 🔵 탈출 🟠 정착 🔴 반란</div>
+    <div id="family-viewport" class="family-viewport"><div id="family-canvas" class="family-canvas"><svg id="family-edges" class="family-edges"></svg></div></div>
+    <div id="family-disease-history" class="family-disease-history"></div>
+  </dialog>
+
+  <dialog id="modal-rebel-tribe" class="ix-modal">
+    <div class="modal-header"><h2 class="modal-title">🎭 독립 레지스탕스 부족</h2><button id="btn-rebel-close" class="hud-btn">✕</button></div>
+    <div id="rebel-tribe-summary" class="modal-row"></div>
+    <div id="rebel-tribe-members" class="rebel-member-list"></div>
+    <div id="rebel-tribe-intel" class="chronicle-list" style="max-height:150px;margin:8px 0;"></div>
+    <div class="modal-row" style="justify-content:flex-end;gap:6px;">
+      <button class="hud-btn teal" data-rebel-dip="TRADE">🤝 물자 거래</button>
+      <button class="hud-btn" data-rebel-dip="TRUCE">🕊 불가침</button>
+      <button class="hud-btn warn" data-rebel-dip="WAR">⚔ 전면전</button>
+    </div>
+  </dialog>
+
+  <dialog id="modal-defector" class="ix-modal">
+    <div class="modal-header"><h2 class="modal-title">🕊 귀순자 수용 결정</h2><span class="badge badge-era">족장 결단</span></div>
+    <div id="defector-card" class="vote-target-card"></div>
+    <p id="defector-reason" class="modal-subtitle"></p>
+    <div class="modal-row" style="justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button id="btn-defector-reject" class="hud-btn warn">거부 — 돌려보낸다</button>
+      <button id="btn-defector-accept" class="hud-btn teal active">수용 — 받아들인다</button>
+    </div>
+  </dialog>
+
+  <dialog id="modal-disease-epilogue" class="ix-modal modal-disease-epilogue">
+    <div class="disease-glow"></div>
+    <div class="modal-header"><span class="badge badge-era">섬의 연대기</span><button id="btn-disease-skip" class="hud-btn">건너뛰기</button></div>
+    <div id="disease-epilogue-art-wrap" class="cutscene-art-wrap">
+      <img id="disease-epilogue-art" class="cutscene-art-img" alt="전염병 종식 일러스트" />
+    </div>
+    <h2 id="disease-epilogue-title" class="modal-title"></h2>
+    <p id="disease-epilogue-lead" class="disease-epilogue-lead"></p>
+    <div id="disease-epilogue-stats" class="disease-epilogue-stats"></div>
+    <p id="disease-epilogue-losses" class="disease-epilogue-losses"></p>
+    <div id="disease-epilogue-survivors" class="disease-epilogue-survivors"></div>
+    <p id="disease-epilogue-resolve" class="disease-epilogue-resolve">하지만, 그래도 우리는 살아간다.</p>
+    <div class="modal-row disease-epilogue-footer"><button id="btn-disease-continue" class="hud-btn teal active">섬을 계속 지켜보기</button></div>
+  </dialog>
+
+  <dialog id="modal-rebel-cutscene" class="ix-modal modal-rebel-cutscene">
+    <div class="modal-header"><span class="badge badge-rebel">독립 선언</span><button id="btn-rebel-cutscene-skip" class="hud-btn">건너뛰기</button></div>
+    <div class="cutscene-art-wrap">
+      <img id="rebel-cutscene-art" class="cutscene-art-img" alt="독립 레지스탕스 부족 창설 일러스트" />
+    </div>
+    <h2 class="modal-title">가면과 창의 부족</h2>
+    <p id="rebel-cutscene-lead" class="rebel-cutscene-lead">가면과 창을 든 자들이 숲 너머로 떠났다.</p>
+    <div class="modal-row" style="justify-content:center;gap:8px;margin-top:12px;">
+      <button id="btn-rebel-cutscene-open-dip" class="hud-btn warn">첩보 · 외교 확인</button>
+      <button id="btn-rebel-cutscene-continue" class="hud-btn active">계속 지켜보기</button>
+    </div>
+  </dialog>
+
+  <dialog id="modal-disaster-cutscene" class="ix-modal modal-disaster-cutscene">
+    <div class="modal-header"><span id="disaster-cutscene-tag" class="badge badge-war">재난 경보</span><button id="btn-disaster-skip" class="hud-btn">건너뛰기</button></div>
+    <div class="cutscene-art-wrap">
+      <img id="disaster-cutscene-art" class="cutscene-art-img" alt="재난 장면 일러스트" />
+    </div>
+    <h2 id="disaster-cutscene-title" class="modal-title"></h2>
+    <p id="disaster-cutscene-lead" class="disaster-cutscene-lead"></p>
+    <div id="disaster-cutscene-badges" class="disease-epilogue-stats"></div>
+    <div class="modal-row" style="justify-content:center;gap:8px;margin-top:12px;">
+      <button id="btn-disaster-continue" class="hud-btn active">현장 확인</button>
+    </div>
+  </dialog>
+
+  <!-- 업무 배정 팝업 모달 -->
+  <dialog id="modal-work" class="ix-modal modal-work">
+    <div class="modal-header">
+      <div class="hud-group">
+        <h2 class="modal-title">업무 배정</h2>
+        <span id="work-pop-badge" class="badge"></span>
+      </div>
+      <button id="btn-work-close" class="hud-btn">✕</button>
+    </div>
+    <div id="work-role-summary" class="work-summary"></div>
+    <div id="work-table-wrap" class="work-table-wrap"></div>
+  </dialog>
+
+  <!-- 실시간 로그 보기 모달 -->
+  <dialog id="modal-log" class="ix-modal modal-log">
+    <div class="modal-header">
+      <h2 id="live-log-title" class="modal-title">섬 일지</h2>
+      <div class="hud-group">
+        <button id="btn-log-dir-bind" class="hud-btn" title="로컬 logs 폴더에 자동 기록">폴더 연결</button>
+        <button id="btn-live-log-export" class="hud-btn">파일 저장</button>
+        <button id="btn-live-log-close" class="hud-btn">닫기</button>
+      </div>
+    </div>
+    <div id="live-log-filters" class="chronicle-filters" style="margin-bottom: 8px;">
+      <button class="hud-btn active" data-log-filter="ALL">전체</button>
+      <button class="hud-btn" data-log-filter="LIFE">사랑·탄생</button>
+      <button class="hud-btn" data-log-filter="DEATH">사망·야성</button>
+      <button class="hud-btn" data-log-filter="WAR">갈등·전투</button>
+      <button class="hud-btn" data-log-filter="CIV">정치·문명</button>
+    </div>
+    <div id="live-log-list" class="chronicle-list live-log-list"></div>
+  </dialog>
+
+  <!-- 뗏목 출항 확인 모달 -->
+  <dialog id="modal-raft-launch" class="ix-modal modal-raft-launch">
+    <div class="modal-header">
+      <h2 class="modal-title">⛵ 대형 뗏목 완성</h2>
+    </div>
+    <p class="modal-subtitle">지금 바다로 출항하시겠습니까?</p>
+    <div class="modal-row" style="justify-content: flex-end; gap: 8px; margin-top: 14px;">
+      <button id="btn-raft-launch-later" class="hud-btn teal">🏝 계속 지켜보기</button>
+      <button id="btn-raft-launch-now" class="hud-btn active">⛵ 지금 출항 (엔딩)</button>
+    </div>
+  </dialog>
+
+  <!-- 엔딩 리포트 모달 -->
+  <dialog id="modal-ending" class="ix-modal modal-ending">
+    <div class="modal-header">
+      <h2 id="ending-title" class="modal-title"></h2>
+      <span id="ending-sub" class="badge badge-era"></span>
+    </div>
+    <div id="ending-art-wrap" class="ending-art-wrap hidden">
+      <img id="ending-art-img" class="ending-art-img" alt="엔딩 일러스트" />
+    </div>
+    <div id="ending-cast" class="ending-cast"></div>
+    <div id="ending-stats" class="ending-stats"></div>
+    <div class="chronicle-head">
+      <span id="ending-chronicle-count" class="badge">섬 연대기</span>
+      <div id="ending-log-filters" class="chronicle-filters">
+        <button class="hud-btn active" data-log-filter="ALL">전체</button>
+        <button class="hud-btn" data-log-filter="LIFE">사랑·탄생</button>
+        <button class="hud-btn" data-log-filter="DEATH">사망·야성</button>
+        <button class="hud-btn" data-log-filter="WAR">갈등·전투</button>
+        <button class="hud-btn" data-log-filter="CIV">정치·문명</button>
+      </div>
+    </div>
+    <div id="ending-chronicle" class="chronicle-list"></div>
+    <div class="modal-row" style="justify-content: flex-end;">
+      <button id="btn-ending-export" class="hud-btn">분석 로그</button>
+      <button id="btn-ending-history" class="hud-btn hidden">전체 판 기록</button>
+      <button id="btn-ending-endless" class="hud-btn teal active hidden">계속 지켜보기</button>
+      <button id="btn-ending-depart" class="hud-btn hidden">탈출파 출항 후 계속</button>
+      <button id="btn-ending-restart" class="hud-btn active">새 게임</button>
+    </div>
+  </dialog>
+
+  <!-- Zero-CORS 오프라인 스크립트 로드 순서 -->
+  <script src="vendor/phaser.min.js"></script>
+  <script src="src/types.js"></script>
+  <script src="src/spec-data.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/assets-bundle.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/ui.js"></script>
+</body>
+</html>
