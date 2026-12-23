@@ -2541,7 +2541,8 @@
       localStorage.setItem(UNIFIED_LOG_STORAGE_KEY, merged);
     } catch (e) {}
 
-    if (typeof window !== 'undefined' && window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:') && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    var isLocalHost = typeof window !== 'undefined' && window.location && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    if (isLocalHost && (window.location.protocol === 'http:' || window.location.protocol === 'https:') && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
       try {
         var payload = JSON.stringify({
           runId: runId,
