@@ -20,6 +20,36 @@
   var WORLD_H = Spec.meta.worldHeight;
   var VIEW_W = Spec.meta.viewportWidth;
   var VIEW_H = Spec.meta.viewportHeight;
+  var phaserGame = null;
+  var pinchHandlersBound = false;
+
+  function isMobileTouch() {
+    if (typeof window === 'undefined') return false;
+    var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    return Boolean(coarse || ('ontouchstart' in window) || window.innerWidth <= 960);
+  }
+
+  function getEffectiveMinZoom(cam) {
+    var cw = (cam && cam.width) || (typeof window !== 'undefined' ? window.innerWidth : VIEW_W) || 640;
+    var ch = (cam && cam.height) || (typeof window !== 'undefined' ? window.innerHeight : VIEW_H) || 360;
+    var coverZoom = Math.max(cw / WORLD_W, ch / WORLD_H);
+    return Math.max(0.32, Math.min(Spec.meta.camera.maxZoom, coverZoom));
+  }
+
+  function showHintBanner(title, message) {
+    var nBar = $('humor-notice-bar');
+    if (!nBar) return;
+    $('humor-notice-title').textContent = title;
+    $('humor-notice-msg').textContent = message;
+    nBar.classList.remove('hidden');
+  }
+
+  function requestViewportResize() {
+    if (!phaserGame || !phaserGame.scale) return;
+    var w = Math.max(1, window.innerWidth || VIEW_W);
+    var h = Math.max(1, window.innerHeight || VIEW_H);
+    phaserGame.scale.resize(w, h);
+  }
 
   var ERA_SHORT = {
     SURVIVAL_DAWN: '표류 초기',
@@ -3099,6 +3129,83 @@
     $('btn-zoom-out').addEventListener('click', function () { if (activeScene) activeScene.adjustZoom(-0.18); });
     $('btn-zoom-fit').addEventListener('click', function () { if (activeScene) activeScene.zoomFit(); });
 
+    var fsBtn = $('btn-mobile-fullscreen');
+    var rotBtn = $('btn-mobile-rotate');
+    function getFullscreenEl() {
+      return document.fullscreenElement || document.webkitFullscreenElement || null;
+    }
+    function requestFs() {
+      var el = document.documentElement;
+      if (el.requestFullscreen) return el.requestFullscreen();
+      if (el.webkitRequestFullscreen) return Promise.resolve(el.webkitRequestFullscreen());
+      return Promise.reject(new Error('unsupported'));
+    }
+    function exitFs() {
+      if (document.exitFullscreen) return document.exitFullscreen();
+      if (document.webkitExitFullscreen) return Promise.resolve(document.webkitExitFullscreen());
+      return Promise.resolve();
+    }
+    function syncFsButton() {
+      var active = Boolean(getFullscreenEl()) || ($('game-root') && $('game-root').classList.contains('mobile-immersive'));
+      if (fsBtn) {
+        fsBtn.classList.toggle('active', active);
+        fsBtn.title = active ? '전체화면 종료' : '전체화면';
+      }
+      setTimeout(requestViewportResize, 80);
+    }
+    document.addEventListener('fullscreenchange', syncFsButton);
+    document.addEventListener('webkitfullscreenchange', syncFsButton);
+
+    if (fsBtn) {
+      fsBtn.addEventListener('click', function () {
+        Audio.unlock();
+        Audio.playClick();
+        var rootEl = $('game-root');
+        if (getFullscreenEl()) {
+          exitFs().catch(function () {});
+          if (rootEl) rootEl.classList.remove('mobile-immersive');
+          return;
+        }
+        requestFs().then(function () {
+          if (rootEl) rootEl.classList.remove('mobile-immersive');
+          syncFsButton();
+        }).catch(function () {
+          if (rootEl) rootEl.classList.toggle('mobile-immersive');
+          try { window.scrollTo(0, 1); } catch (e) {}
+          syncFsButton();
+          showHintBanner('📱 전체화면 안내', '이 브라우저는 자동 전체화면을 지원하지 않습니다. 주소창을 위로 밀거나 홈 화면에 추가해 보세요.');
+        });
+      });
+    }
+
+    if (rotBtn) {
+      rotBtn.addEventListener('click', function () {
+        Audio.unlock();
+        Audio.playClick();
+        var target = (window.innerWidth >= window.innerHeight) ? 'portrait' : 'landscape';
+        var canLock = typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.lock === 'function';
+        if (!canLock) {
+          showHintBanner('🔄 화면 회전 안내', '기기 설정에서 자동 회전을 켠 뒤 가로로 돌려주세요.');
+          return;
+        }
+        var ensureFs = getFullscreenEl() ? Promise.resolve() : requestFs().catch(function () {});
+        ensureFs.then(function () {
+          return screen.orientation.lock(target);
+        }).then(function () {
+          setTimeout(requestViewportResize, 120);
+        }).catch(function () {
+          showHintBanner('🔄 화면 회전 안내', '기기 설정에서 자동 회전을 켠 뒤 가로로 돌려주세요.');
+        });
+      });
+    }
+
+    var resStrip = $('hud-res-strip');
+    if (resStrip) {
+      resStrip.addEventListener('dblclick', function () {
+        resStrip.classList.toggle('expanded');
+      });
+    }
+
     $('event-toast').addEventListener('click', function () {
       if (activeScene && lastToastZone) activeScene.focusZone(lastToastZone);
     });
@@ -3495,11 +3602,17 @@
           scene.floats.push({ text: ft, life: 1.1, vy: -32 });
         };
 
-        // 드래그 팬 & 휠 줌
+        // 드래그 팬 & 휠 줌 & 멀티터치 핀치 줌
+        scene.input.addPointer(1);
         scene.isDragging = false;
+        scene.isPinching = false;
         scene.dragStart = { x: 0, y: 0, camX: 0, camY: 0 };
         scene.input.on('pointerdown', function (pointer) {
           Audio.unlock();
+          if (scene.isPinching || (scene.input.pointer1.isDown && scene.input.pointer2.isDown)) {
+            scene.isDragging = false;
+            return;
+          }
           scene.isDragging = true;
           scene.dragStart.x = pointer.x;
           scene.dragStart.y = pointer.y;
@@ -3507,7 +3620,7 @@
           scene.dragStart.camY = scene.cameras.main.scrollY;
         });
         scene.input.on('pointermove', function (pointer) {
-          if (!scene.isDragging) return;
+          if (!scene.isDragging || scene.isPinching || (scene.input.pointer1.isDown && scene.input.pointer2.isDown)) return;
           followedVillagerId = null;
           var z = scene.cameras.main.zoom;
           scene.cameras.main.scrollX = scene.dragStart.camX - (pointer.x - scene.dragStart.x) / z;
@@ -3516,6 +3629,63 @@
         scene.input.on('pointerup', function () { scene.isDragging = false; });
         scene.input.on('wheel', function (pointer, objs, dx, dy) {
           scene.adjustZoom(dy > 0 ? -0.1 : 0.1);
+        });
+
+        if (!pinchHandlersBound) {
+          var pWrap = $('phaser-container');
+          if (pWrap) {
+            pinchHandlersBound = true;
+            var pinchState = { active: false, startDist: 0, startZoom: 1, lastMidX: 0, lastMidY: 0 };
+            function touchDist(t1, t2) {
+              return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+            }
+            pWrap.addEventListener('touchstart', function (e) {
+              if (!activeScene || e.touches.length !== 2) return;
+              e.preventDefault();
+              var cam = activeScene.cameras.main;
+              activeScene.tweens.killTweensOf(cam);
+              activeScene.isPinching = true;
+              activeScene.isDragging = false;
+              pinchState.active = true;
+              pinchState.startDist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+              pinchState.startZoom = cam.zoom;
+              pinchState.lastMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+              pinchState.lastMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            }, { passive: false });
+            pWrap.addEventListener('touchmove', function (e) {
+              if (!pinchState.active || !activeScene || e.touches.length !== 2) return;
+              e.preventDefault();
+              var cam = activeScene.cameras.main;
+              var d = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+              var minZ = getEffectiveMinZoom(cam);
+              var maxZ = Spec.meta.camera.maxZoom;
+              cam.zoom = Math.max(minZ, Math.min(maxZ, pinchState.startZoom * (d / pinchState.startDist)));
+              var mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+              var my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+              cam.scrollX -= (mx - pinchState.lastMidX) / cam.zoom;
+              cam.scrollY -= (my - pinchState.lastMidY) / cam.zoom;
+              pinchState.lastMidX = mx;
+              pinchState.lastMidY = my;
+            }, { passive: false });
+            function endPinch(e) {
+              if (e.touches && e.touches.length >= 2) return;
+              pinchState.active = false;
+              if (activeScene) {
+                activeScene.isPinching = false;
+                activeScene.isDragging = false;
+              }
+            }
+            pWrap.addEventListener('touchend', endPinch, { passive: true });
+            pWrap.addEventListener('touchcancel', endPinch, { passive: true });
+          }
+        }
+
+        scene.scale.on('resize', function () {
+          var cam = scene.cameras.main;
+          cam.setBounds(0, 0, WORLD_W, WORLD_H);
+          var minZ = getEffectiveMinZoom(cam);
+          if (cam.zoom < minZ) cam.setZoom(minZ);
+          if (cam.zoom > Spec.meta.camera.maxZoom) cam.setZoom(Spec.meta.camera.maxZoom);
         });
 
         scene.focusZone = function (zoneId) {
@@ -3532,14 +3702,16 @@
 
         scene.adjustZoom = function (delta) {
           var cam = scene.cameras.main;
-          var nextZoom = Math.max(Spec.meta.camera.minZoom, Math.min(Spec.meta.camera.maxZoom, cam.zoom + delta));
+          var minZ = getEffectiveMinZoom(cam);
+          var nextZoom = Math.max(minZ, Math.min(Spec.meta.camera.maxZoom, cam.zoom + delta));
           scene.tweens.add({ targets: cam, zoom: nextZoom, duration: 180, ease: 'Sine.easeOut' });
         };
 
         scene.zoomFit = function () {
           followedVillagerId = null;
           var cam = scene.cameras.main;
-          scene.tweens.add({ targets: cam, zoom: Spec.meta.camera.minZoom, duration: 240 });
+          var minZ = getEffectiveMinZoom(cam);
+          scene.tweens.add({ targets: cam, zoom: minZ, duration: 240 });
           cam.pan(WORLD_W / 2, WORLD_H / 2, 320, 'Sine.easeInOut');
         };
 
@@ -3936,7 +4108,8 @@
         };
 
         scene.cameras.main.centerOn(Spec.zones.COAST.anchorX, Spec.zones.COAST.anchorY);
-        scene.cameras.main.setZoom(Spec.meta.camera.defaultZoom);
+        var initZoom = isMobileTouch() ? 1.15 : Spec.meta.camera.defaultZoom;
+        scene.cameras.main.setZoom(Math.max(getEffectiveMinZoom(scene.cameras.main), Math.min(Spec.meta.camera.maxZoom, initZoom)));
         scene.syncState(state);
         updateRoster();
       },
@@ -4249,19 +4422,27 @@
     updateHUD();
     syncModals(null);
 
-    new Phaser.Game({
+    phaserGame = new Phaser.Game({
       type: Phaser.AUTO,
       parent: 'phaser-container',
-      width: VIEW_W,
-      height: VIEW_H,
+      width: Math.max(1, window.innerWidth || VIEW_W),
+      height: Math.max(1, window.innerHeight || VIEW_H),
       backgroundColor: '#1b6d80',
       pixelArt: true,
       scale: {
-        mode: Phaser.Scale.FIT,
-        autoCenter: Phaser.Scale.CENTER_BOTH
+        mode: Phaser.Scale.RESIZE,
+        autoCenter: Phaser.Scale.NO_CENTER
       },
       scene: [createBootScene(), createIslandScene()]
     });
+
+    window.addEventListener('orientationchange', function () {
+      setTimeout(requestViewportResize, 120);
+      setTimeout(requestViewportResize, 320);
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', requestViewportResize);
+    }
   }
 
   if (document.readyState === 'loading') {

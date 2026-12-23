@@ -299,3 +299,6 @@
 * **v2.6.1 (2026-12-24)**:
   * `#modal-defector`(족장 귀순 수용/거부 모달) 결정 후 닫히지 않던 UI 버그 수정(`hideModal('modal-defector')`).
   * `REBEL_TRIBE` 독립 부족원이 동굴에 격리된 뒤에도 우리 부족 `COLONY`의 집단 광기(`collectiveMadness`)·사상 전염(`CONTAGION`)·선동(`AGITATION`)을 원격으로 유발하던 버그 수정(동일 부족 내로 격리).
+* **v2.7 (2026-12-24)**:
+  * 모바일 화면 크기·확대/축소 개선: `Phaser.Scale.RESIZE` + `100dvh` 전체 화면 반응형 뷰포트, **2손가락 핀치 줌(`maxZoom: 2.4`)**, 모바일 초기 줌(`1.15x`) 적용.
+  * **모바일 전용** 전체화면(`⛶`, Fullscreen API + 미지원 브라우저 몰입 폴백) 및 화면 회전(`⟳`, Screen Orientation API + 안내 폴백) 버튼 추가.

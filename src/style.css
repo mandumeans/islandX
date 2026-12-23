@@ -34,7 +34,9 @@ html, body {
 #game-root {
   position: relative;
   width: 100vw;
+  width: 100dvw;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -45,10 +47,12 @@ html, body {
   position: absolute;
   inset: 0;
   z-index: 1;
+  touch-action: none;
 }
 
 #phaser-container canvas {
   display: block;
+  touch-action: none;
 }
 
 .hud-layer {
@@ -1691,4 +1695,59 @@ dialog.modal-work {
 .voter-chip.clickable:hover {
   border-color: rgba(255, 228, 132, 0.7);
   background: rgba(255, 248, 232, 0.18);
+}
+
+.mobile-only {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 960px) {
+  .mobile-only {
+    display: inline-flex;
+  }
+
+  .top-bar {
+    top: max(6px, env(safe-area-inset-top));
+    left: max(6px, env(safe-area-inset-left));
+    right: max(6px, env(safe-area-inset-right));
+    padding: 4px 6px;
+    gap: 5px;
+    border-radius: 10px;
+  }
+
+  .bottom-bar {
+    bottom: max(6px, env(safe-area-inset-bottom));
+    left: max(6px, env(safe-area-inset-left));
+    right: max(6px, env(safe-area-inset-right));
+    gap: 5px;
+  }
+
+  .top-bar .hud-btn,
+  .top-bar .badge {
+    font-size: 11px;
+    padding: 3px 6px;
+  }
+
+  .res-strip:not(.expanded) .res-extra {
+    display: none;
+  }
+
+  #btn-mobile-rotate,
+  #btn-mobile-fullscreen {
+    min-width: 30px;
+    height: 26px;
+    font-size: 14px;
+    line-height: 1;
+    justify-content: center;
+    padding: 2px 6px;
+  }
+
+  #game-root.mobile-immersive .top-bar {
+    padding: 2px 5px;
+    top: max(2px, env(safe-area-inset-top));
+  }
+
+  #game-root.mobile-immersive .bottom-bar {
+    bottom: max(2px, env(safe-area-inset-bottom));
+  }
 }

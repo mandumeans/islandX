@@ -14,7 +14,7 @@
     "camera": {
       "defaultZoom": 1,
       "minZoom": 0.55,
-      "maxZoom": 1.5,
+      "maxZoom": 2.4,
       "initialFocusZone": "COAST",
       "dragPan": true,
       "quickJumpButtons": true,
