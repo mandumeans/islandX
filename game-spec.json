@@ -4221,7 +4221,11 @@
       "id": "inc_tiger_hunt",
       "minDay": 28,
       "populationThreshold": 11,
-      "settlementThreshold": 45,
+      "techStageThreshold": 2,
+      "maxHunters": 4,
+      "minHunterHealth": 50,
+      "endlessCooldownDays": 40,
+      "forestClosureDays": 1,
       "combatCheck": 78,
       "failDamage": 38,
       "failTargets": 3,
@@ -4238,12 +4242,14 @@
     "boarScaling": {
       "populationFactorPerVillager": 0.025,
       "settlementFactorPerStage": 0.08,
-      "minGapDays": 6
+      "minGapDays": 14,
+      "forestClosureDays": 1
     }
   },
   "vNext4": {
     "rebelTribe": {
-      "secessionThreshold": 3,
+      "secessionThreshold": 2,
+      "childrenFollowRebelParents": true,
       "secretPlotChance": 0.22,
       "armsBuildPerMember": 0.45,
       "techWorkPerMember": 1.4,
@@ -4316,7 +4322,7 @@
         "forage": 1.8,
         "herbivores": 2.2,
         "predators": 1.2,
-        "fishStock": 2.0
+        "fishStock": 2
       },
       "depletionHarvestCost": {
         "wood": 2.4,
@@ -4388,10 +4394,25 @@
     "charismaIsolation": {
       "baseCharisma": 8,
       "reductionPerPoint": 0.055,
-      "maxReduction": 0.72
+      "maxReduction": 0.72,
+      "dailyStressReductionPerCharisma": 0.08,
+      "maxDailyStressReduction": 0.65,
+      "highJudgmentDexterityThreshold": 14,
+      "populistAgendaMinDissent": 3,
+      "populistAgendaMinDay": 6
     }
   },
   "storageSystem": {
+    "looseCapacity": {
+      "food": 45,
+      "water": 45,
+      "wood": 30,
+      "stone": 24,
+      "fiber": 16,
+      "herb": 8,
+      "hide": 6,
+      "weapons": 3
+    },
     "emergencyFloor": {
       "food": 12,
       "water": 12,
@@ -4405,7 +4426,7 @@
     "repairPerBuilder": 25,
     "repairWoodCost": 3,
     "emergencyRepairNoWood": 12,
-      "facilities": [
+    "facilities": [
       {
         "id": "coast_food_rack",
         "name": "해변 식량 건조대",
@@ -4415,7 +4436,17 @@
         "spriteKey": "drying_rack",
         "maxHp": 100,
         "unlockCondition": "INITIAL",
-        "capacities": { "food": 75, "herb": 24 }
+        "recipe": {
+          "inputs": {
+            "wood": 5,
+            "fiber": 3
+          },
+          "work": 10
+        },
+        "capacities": {
+          "food": 75,
+          "herb": 24
+        }
       },
       {
         "id": "coast_water_barrel",
@@ -4426,7 +4457,16 @@
         "spriteKey": "water_well",
         "maxHp": 100,
         "unlockCondition": "INITIAL",
-        "capacities": { "water": 75 }
+        "recipe": {
+          "inputs": {
+            "wood": 5,
+            "fiber": 3
+          },
+          "work": 10
+        },
+        "capacities": {
+          "water": 75
+        }
       },
       {
         "id": "coast_stockpile",
@@ -4437,7 +4477,20 @@
         "spriteKey": "stockpile_crates",
         "maxHp": 100,
         "unlockCondition": "INITIAL",
-        "capacities": { "wood": 70, "stone": 40, "fiber": 40, "hide": 24, "weapons": 10 }
+        "recipe": {
+          "inputs": {
+            "wood": 8,
+            "fiber": 4
+          },
+          "work": 14
+        },
+        "capacities": {
+          "wood": 70,
+          "stone": 40,
+          "fiber": 40,
+          "hide": 24,
+          "weapons": 10
+        }
       },
       {
         "id": "plaza_granary",
@@ -4448,7 +4501,18 @@
         "spriteKey": "drying_rack",
         "maxHp": 120,
         "unlockCondition": "ZONE_PLAZA",
-        "capacities": { "food": 95, "herb": 36 }
+        "recipe": {
+          "inputs": {
+            "wood": 12,
+            "stone": 6,
+            "fiber": 4
+          },
+          "work": 18
+        },
+        "capacities": {
+          "food": 95,
+          "herb": 36
+        }
       },
       {
         "id": "plaza_well",
@@ -4459,7 +4523,17 @@
         "spriteKey": "water_well",
         "maxHp": 120,
         "unlockCondition": "ZONE_PLAZA",
-        "capacities": { "water": 95 }
+        "recipe": {
+          "inputs": {
+            "wood": 8,
+            "stone": 12,
+            "fiber": 3
+          },
+          "work": 20
+        },
+        "capacities": {
+          "water": 95
+        }
       },
       {
         "id": "plaza_stockpile",
@@ -4470,7 +4544,21 @@
         "spriteKey": "stockpile_crates",
         "maxHp": 120,
         "unlockCondition": "ZONE_PLAZA",
-        "capacities": { "wood": 90, "stone": 110, "fiber": 50, "hide": 36, "weapons": 18 }
+        "recipe": {
+          "inputs": {
+            "wood": 14,
+            "stone": 10,
+            "fiber": 4
+          },
+          "work": 22
+        },
+        "capacities": {
+          "wood": 90,
+          "stone": 110,
+          "fiber": 50,
+          "hide": 36,
+          "weapons": 18
+        }
       },
       {
         "id": "highland_vault",
@@ -4481,7 +4569,21 @@
         "spriteKey": "wooden_hut",
         "maxHp": 150,
         "unlockCondition": "ZONE_HIGHLAND_STAGE2",
-        "capacities": { "wood": 60, "stone": 90, "food": 50, "water": 50, "weapons": 14 }
+        "recipe": {
+          "inputs": {
+            "wood": 12,
+            "stone": 24,
+            "fiber": 4
+          },
+          "work": 30
+        },
+        "capacities": {
+          "wood": 60,
+          "stone": 90,
+          "food": 50,
+          "water": 50,
+          "weapons": 14
+        }
       }
     ]
   },
@@ -4513,6 +4615,8 @@
     "milestoneSkillGain": 22,
     "mishapSkillGain": 6,
     "clumsyMishapDailyChance": 0.22,
-    "unlitEarlyColdDays": 6
+    "unlitEarlyColdDays": 6,
+    "unlitEarlyColdHealthLoss": 2,
+    "unlitEarlyColdStress": 4
   }
 }

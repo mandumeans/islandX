@@ -95,31 +95,40 @@ assert.strictEqual(cs.ending, ENDING_TYPES.ENDING_CIVIL_WAR_COLLAPSE);
 console.log('[MQS 2 PASS] All 3 endings reachable (RAFT / PALACE / CIVIL_WAR_COLLAPSE)');
 
 // MQS 3: 파벌 & 반란 에스컬레이션
-let sawSab = false, sawAgi = false, sawRes = false, sawWar = false;
-const r3 = Engine.createRng(3003);
-let s3 = Engine.createInitialState(REGIME_TYPES.AUTOCRACY, r3);
-for (let d = 0; d < 80 && s3.phase !== GAME_PHASES.ENDED; d++) {
-  s3 = Engine.dispatch(s3, { type: ACTION_TYPES.TICK }, r3);
-  for (const v of s3.villagers) {
-    if (v.rebellionStage === 'SABOTAGE') sawSab = true;
-    if (v.rebellionStage === 'AGITATION') sawAgi = true;
-    if (v.rebellionStage === 'RESISTANCE') sawRes = true;
+function sampleRebellionEscalation(seed) {
+  let sawSab = false, sawAgi = false, sawRes = false, sawWar = false;
+  const r3 = Engine.createRng(seed);
+  let s3 = Engine.createInitialState(REGIME_TYPES.AUTOCRACY, r3);
+  for (let d = 0; d < 80 && s3.phase !== GAME_PHASES.ENDED; d++) {
+    s3 = Engine.dispatch(s3, { type: ACTION_TYPES.TICK }, r3);
+    for (const v of s3.villagers) {
+      if (v.rebellionStage === 'SABOTAGE') sawSab = true;
+      if (v.rebellionStage === 'AGITATION') sawAgi = true;
+      if (v.rebellionStage === 'RESISTANCE') sawRes = true;
+    }
+    if (s3.civilWar.active) sawWar = true;
+    if (s3.activeVote) {
+      const ag = Spec.agendas.find(a => a.id === s3.activeVote.agendaId);
+      const other = ag.options.find(o => o.id !== s3.activeVote.winningOptionId);
+      s3 = Engine.dispatch(s3, { type: ACTION_TYPES.RESOLVE_VOTE, payload: { optionId: other.id } }, r3);
+    }
+    if (s3.phase === GAME_PHASES.PAUSED_DEFECTOR) {
+      s3 = Engine.dispatch(s3, { type: ACTION_TYPES.RESOLVE_DEFECTOR_RETURN, payload: { accept: false } }, r3);
+    }
+    if (s3.phase === GAME_PHASES.PAUSED_BIRTH) {
+      s3 = Engine.dispatch(s3, { type: ACTION_TYPES.RESOLVE_BIRTH, payload: { name: '검증', selectedTraitIds: [] } }, r3);
+    }
   }
-  if (s3.civilWar.active) sawWar = true;
-  if (s3.activeVote) {
-    const ag = Spec.agendas.find(a => a.id === s3.activeVote.agendaId);
-    const other = ag.options.find(o => o.id !== s3.activeVote.winningOptionId);
-    s3 = Engine.dispatch(s3, { type: ACTION_TYPES.RESOLVE_VOTE, payload: { optionId: other.id } }, r3);
-  }
-  if (s3.phase === GAME_PHASES.PAUSED_DEFECTOR) {
-    s3 = Engine.dispatch(s3, { type: ACTION_TYPES.RESOLVE_DEFECTOR_RETURN, payload: { accept: false } }, r3);
-  }
-  if (s3.phase === GAME_PHASES.PAUSED_BIRTH) {
-    s3 = Engine.dispatch(s3, { type: ACTION_TYPES.RESOLVE_BIRTH, payload: { name: '검증', selectedTraitIds: [] } }, r3);
-  }
+  return { seed, sawSab, sawAgi, sawRes, sawWar, ending: s3.ending };
 }
-assert(sawSab && sawRes && sawWar, 'Escalation failed: ' + JSON.stringify({ sawSab, sawAgi, sawRes, sawWar }));
-console.log('[MQS 3 PASS] Rebellion escalation verified:', JSON.stringify({ sawSab, sawAgi, sawRes, sawWar }));
+
+// Early resource and work changes can shift a specific seed toward a revolution without civil war.
+// Require all stages in the same run and reproduce that path across independent seeds.
+const escalations = Array.from({ length: 12 }, (_, i) => sampleRebellionEscalation(3003 + i));
+const fullEscalations = escalations.filter(run => run.sawSab && run.sawAgi && run.sawRes && run.sawWar);
+assert(escalations.every(run => run.sawRes), 'Forced overrides should reach organized resistance: ' + JSON.stringify(escalations));
+assert(fullEscalations.length * 2 >= escalations.length, 'Too few complete escalations: ' + JSON.stringify(escalations));
+console.log('[MQS 3 PASS] Complete rebellion escalation:', fullEscalations.length + '/' + escalations.length + ' fixed seeds');
 
 // MQS 4: 유전 부작용 실효성
 let se0 = 0, se4 = 0;
@@ -147,6 +156,7 @@ console.log('[MQS 4 PASS] Genetics greed risk verified (0-trait=' + se0 + ', 4-t
 // MQS 5: Zero-CORS & PNG 무결성 & Anti-Slop 코드 감사
 for (const key of [
   'island_map_bg', 'spritesheet_clean', 'spritesheet_female_clean', 'spritesheet_props_clean',
+  'tiger_map',
   'spritesheet_rebel_clean', 'spritesheet_typhoon_clean', 'spritesheet_farm_clean',
   'ending_palace_art', 'ending_raft_art',
   'cutscene_disease_eradication', 'ending_collapse_art', 'ending_legend_art',

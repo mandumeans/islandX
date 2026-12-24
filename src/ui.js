@@ -33,7 +33,7 @@
     var cw = (cam && cam.width) || (typeof window !== 'undefined' ? window.innerWidth : VIEW_W) || 640;
     var ch = (cam && cam.height) || (typeof window !== 'undefined' ? window.innerHeight : VIEW_H) || 360;
     var coverZoom = Math.max(cw / WORLD_W, ch / WORLD_H);
-    return Math.max(0.32, Math.min(Spec.meta.camera.maxZoom, coverZoom));
+    return Math.max(0.32, coverZoom);
   }
 
   function showHintBanner(title, message) {
@@ -46,8 +46,10 @@
 
   function requestViewportResize() {
     if (!phaserGame || !phaserGame.scale) return;
-    var w = Math.max(1, window.innerWidth || VIEW_W);
-    var h = Math.max(1, window.innerHeight || VIEW_H);
+    var container = $('phaser-container');
+    var rect = container && container.getBoundingClientRect();
+    var w = Math.max(1, (rect && rect.width) || window.innerWidth || VIEW_W);
+    var h = Math.max(1, (rect && rect.height) || window.innerHeight || VIEW_H);
     phaserGame.scale.resize(w, h);
   }
 
@@ -124,7 +126,9 @@
     FERAL_ROAM: '🐾',
     FOLLOW_PARENT: '👶',
     FIGHT: '⚔',
+    FLEE: '!',
     REPAIR_STORAGE: '🔨',
+    CRAFT_STORAGE: '🔨',
     STORAGE_FULL: '📦',
     MAKE_FIRE: '🔥',
     BUILD_SHELTER: '🛖',
@@ -148,7 +152,9 @@
     FERAL_ROAM: '🐾 배회',
     FOLLOW_PARENT: '👶 부모 곁',
     FIGHT: '⚔ 교전 중',
+    FLEE: '피신 중',
     REPAIR_STORAGE: '🔨 창고 수리',
+    CRAFT_STORAGE: '🔨 저장소 제작',
     STORAGE_FULL: '📦 저장소 가득',
     MAKE_FIRE: '🔥 불 피우기',
     BUILD_SHELTER: '🛖 첫 거처',
@@ -823,7 +829,10 @@
     var rail = $('survivor-roster');
     if (!rail) return;
     rail.innerHTML = '';
-    var alive = state.villagers.filter(function (v) { return v.alive && v.tribe !== 'REBEL_TRIBE'; });
+    var alive = state.villagers.filter(function (v) {
+      return v.alive && v.tribe !== 'REBEL_TRIBE'
+        && !(v.lifeStage === LIFE_STAGES.CHILD && v.faction === FACTION_TYPES.RESISTANCE);
+    });
     alive.forEach(function (v) {
       var isLeader = state.regime === 'AUTOCRACY' && v.id === state.leaderId;
       var isRep = state.regime === 'REPUBLIC' && Array.isArray(state.representativeIds) && state.representativeIds.indexOf(v.id) !== -1;
@@ -1467,6 +1476,7 @@
     var cap = Engine.getCraftedVaultCapacity ? Engine.getCraftedVaultCapacity(state) : 16;
     var cnt = Engine.getCraftedVaultCount ? Engine.getCraftedVaultCount(state) : 0;
     if ($('vault-cap-badge')) $('vault-cap-badge').textContent = cnt + '/' + cap;
+    renderStorageRecipes();
 
     var sel = $('vault-target-select');
     var prevTarget = sel ? sel.value : '';
@@ -1497,7 +1507,7 @@
       if (keys.length === 0) {
         var emp = document.createElement('div');
         emp.className = 'vault-empty';
-        emp.textContent = '아직 보관된 생산품이 없습니다. 공방 제작가가 돌도끼·연고·잎담배 등을 만들어 이곳에 채웁니다.';
+        emp.textContent = cap > 0 ? '아직 보관된 생산품이 없습니다.' : '제작가가 자재 창고를 완성하면 보관함이 열립니다.';
         grid.appendChild(emp);
       } else {
         keys.forEach(function (iid) {
@@ -1567,6 +1577,35 @@
         });
       }
     }
+  }
+
+  function renderStorageRecipes() {
+    var list = $('vault-storage-recipes');
+    var section = $('vault-storage-section');
+    var labels = { wood: '목재', stone: '석재', fiber: '덩굴' };
+    list.replaceChildren();
+    (state.storages || []).forEach(function (storage) {
+      if (storage.built || !Engine.isStorageRecipeAvailable(state, storage)) return;
+      var facility = Spec.storageSystem.facilities.find(function (f) { return f.id === storage.id; });
+      if (!facility || !facility.recipe) return;
+      var inputs = Object.entries(facility.recipe.inputs);
+      var progress = storage.buildProgress || 0;
+      var affordable = inputs.every(function (input) { return (state.resources[input[0]] || 0) >= input[1]; });
+      var card = document.createElement('div');
+      card.className = 'vault-card';
+      var name = document.createElement('div');
+      name.className = 'vault-card-head';
+      name.textContent = storage.name;
+      var material = document.createElement('div');
+      material.className = 'vault-card-eff';
+      material.textContent = inputs.map(function (input) { return (labels[input[0]] || input[0]) + ' ' + input[1]; }).join(' · ');
+      var status = document.createElement('div');
+      status.className = 'vault-card-qty';
+      status.textContent = progress > 0 ? '제작 중 ' + Math.round(progress / facility.recipe.work * 100) + '%' : (affordable ? '제작 대기' : '자재 대기');
+      card.append(name, material, status);
+      list.appendChild(card);
+    });
+    section.classList.toggle('hidden', list.childElementCount === 0);
   }
 
   function openVaultModal() {
@@ -3657,6 +3696,7 @@
     }
     document.addEventListener('fullscreenchange', syncFsButton);
     document.addEventListener('webkitfullscreenchange', syncFsButton);
+    window.addEventListener('resize', requestViewportResize);
 
     if (fsBtn) {
       fsBtn.addEventListener('click', function () {
@@ -3896,7 +3936,8 @@
         var hasRebel = Boolean(Bundle.spritesheet_rebel_clean);
         var hasTyphoon = Boolean(Bundle.spritesheet_typhoon_clean);
         var hasFarm = Boolean(Bundle.spritesheet_farm_clean);
-        var total = 2 + (hasFemale ? 1 : 0) + (hasProps ? 1 : 0) + (hasRebel ? 1 : 0) + (hasTyphoon ? 1 : 0) + (hasFarm ? 1 : 0);
+        var hasTiger = Boolean(Bundle.tiger_map);
+        var total = 2 + (hasFemale ? 1 : 0) + (hasProps ? 1 : 0) + (hasRebel ? 1 : 0) + (hasTyphoon ? 1 : 0) + (hasFarm ? 1 : 0) + (hasTiger ? 1 : 0);
         var loaded = 0;
         var bgImg = new Image();
         var shImg = new Image();
@@ -3905,6 +3946,7 @@
         var rImg = hasRebel ? new Image() : null;
         var tyImg = hasTyphoon ? new Image() : null;
         var fmImg = hasFarm ? new Image() : null;
+        var tigerImg = hasTiger ? new Image() : null;
         function done() {
           loaded += 1;
           if (loaded === total) {
@@ -3943,6 +3985,7 @@
                 frameHeight: Bundle.meta.farmFrameHeight || 160
               });
             }
+            if (tigerImg && tigerImg.naturalWidth) scene.textures.addImage('tiger_map', tigerImg);
             scene.scene.start('IslandScene');
           }
         }
@@ -3970,8 +4013,123 @@
           fmImg.onload = done;
           fmImg.src = Bundle.spritesheet_farm_clean;
         }
+        if (tigerImg) {
+          tigerImg.onload = done;
+          tigerImg.onerror = done;
+          tigerImg.src = Bundle.tiger_map;
+        }
       }
     };
+  }
+
+  function hideWildlifeActor(actor) {
+    actor.active = false;
+    actor.container.setVisible(false);
+  }
+
+  function syncWildlifeActors(scene, incident) {
+    var tiger = incident && incident.id === 'inc_tiger_hunt';
+    var pack = incident && incident.id === 'inc_beast_pack_prowl';
+    var count = tiger ? Number(scene.textures.exists('tiger_map'))
+      : (pack ? 3 : (incident && (incident.id === 'inc_wild_boar_raid' || incident.id === 'inc_ferocious_beast') ? 1 : 0));
+    if (count === 0) {
+      scene.lastBeastIncKey = null;
+      scene.wildlifeActors.forEach(hideWildlifeActor);
+      return;
+    }
+
+    var outcome = incident.wildlifeOutcome || (tiger ? 'PENDING' : (incident.repelled ? 'DRIVEN_OFF' : 'PURSUIT'));
+    var defenders = incident.defenderIds || [];
+    var targets = incident.targetIds || [];
+    var key = [incident.id, incident.dayStarted, incident.zone, outcome, targets.join(',')].join(':');
+    if (key === scene.lastBeastIncKey) return;
+    scene.lastBeastIncKey = key;
+
+    var zone = Spec.zones[incident.zone] || Spec.zones.FOREST;
+    var actorIds = outcome === 'PURSUIT' || outcome === 'ESCAPED' ? targets.concat(defenders) : defenders.concat(targets);
+    var participant = actorIds.map(function (id) { return scene.villagerNodes[id]; }).find(function (node) {
+      return node && node.container.visible
+        && Math.abs(node.container.x - zone.anchorX) <= zone.width / 2
+        && Math.abs(node.container.y - zone.anchorY) <= zone.height / 2;
+    });
+    var anchorX = participant ? participant.container.x : zone.anchorX;
+    var anchorY = participant ? participant.container.y : zone.anchorY;
+    scene.wildlifeActors.forEach(function (actor, index) {
+      if (index >= count) {
+        hideWildlifeActor(actor);
+        return;
+      }
+      var offsetY = (index - (count - 1) / 2) * 46;
+      actor.active = true;
+      actor.outcome = outcome;
+      actor.defenderIds = defenders;
+      actor.targetIds = targets;
+      actor.elapsed = 0;
+      actor.impact = false;
+      actor.startX = Phaser.Math.Clamp(anchorX - 135 - index * 14, 120, WORLD_W - 120);
+      actor.endX = Phaser.Math.Clamp(anchorX - 30, 120, WORLD_W - 120);
+      actor.y = Phaser.Math.Clamp(anchorY + offsetY, 120, WORLD_H - 120);
+      actor.sprite.setTexture(tiger ? 'tiger_map' : 'sprites', tiger ? undefined : FRAME_MAP.boar);
+      actor.sprite.setScale(tiger ? 82 / actor.sprite.width : 0.92).setAngle(0).setFlipX(false).setY(0);
+      actor.badge.setText(outcome === 'SHELTERED' ? '' : '!');
+      actor.container.setPosition(actor.startX, actor.y).setAlpha(1).setVisible(true);
+    });
+  }
+
+  function updateWildlifeActors(scene, dt) {
+    scene.wildlifeActors.forEach(function (actor) {
+      if (!actor.active || actor.outcome === 'PENDING') return;
+      actor.elapsed += dt;
+      var sheltered = actor.outcome === 'SHELTERED';
+      var approach = sheltered ? 0 : Math.min(1, actor.elapsed / 0.55);
+      var departure = Math.max(0, Math.min(1, (actor.elapsed - (sheltered ? 0 : 0.55)) / 0.8));
+      var killed = actor.outcome === 'KILLED';
+      var stopped = killed || actor.outcome === 'DRIVEN_OFF';
+      if (!sheltered && approach === 1 && !actor.impact) {
+        actor.impact = true;
+        actor.badge.setText('');
+        if (stopped || actor.targetIds.length > 0) {
+          scene.spawnFloat(actor.endX, actor.y - 28, stopped ? '🛡' : '!', stopped ? '#9bf6e8' : '#ffd166');
+        }
+      }
+      var x = Phaser.Math.Linear(actor.startX, actor.endX, approach);
+      if (!killed && departure > 0) {
+        actor.sprite.setFlipX(true);
+        x = Phaser.Math.Linear(x, actor.startX - 50, departure);
+      }
+      actor.sprite.setY(killed && approach === 1 ? 0 : -Math.abs(Math.sin(actor.elapsed * 24)) * 4);
+      actor.sprite.setAngle(killed ? 24 * departure : 0);
+      actor.container.setPosition(Math.max(120, x), actor.y).setAlpha(1 - departure);
+      actor.container.setDepth(Math.round(actor.y / 10));
+      if (departure === 1) hideWildlifeActor(actor);
+    });
+  }
+
+  function createMistTexture(scene) {
+    var width = 240;
+    var height = 160;
+    var texture = scene.textures.createCanvas('island_mist', width, height);
+    var ctx = texture.getContext();
+    var mist = ctx.createImageData(width, height);
+    for (var y = 0; y < height; y++) {
+      var ny = y / (height - 1) * 2 - 1;
+      for (var x = 0; x < width; x++) {
+        var nx = x / (width - 1) * 2 - 1;
+        var edge = Math.pow(Math.pow(nx, 4) + Math.pow(ny, 4), 0.25);
+        var curl = Math.sin(nx * 9 + ny * 6) * Math.cos(ny * 9 - nx * 4);
+        var bank = (1 + Math.sin(ny * 15 + nx * 4 + 1.3 * Math.sin(nx * 7))) / 2;
+        var falloff = Phaser.Math.Clamp((0.93 - edge + curl * 0.065) / 0.27, 0, 1);
+        var shade = 15 * curl + 49 * bank;
+        var offset = (y * width + x) * 4;
+        mist.data[offset] = 52 + shade;
+        mist.data[offset + 1] = 78 + shade;
+        mist.data[offset + 2] = 92 + shade;
+        mist.data[offset + 3] = (209 + 32 * bank) * falloff * falloff * (3 - 2 * falloff);
+      }
+    }
+    ctx.putImageData(mist, 0, 0);
+    texture.refresh();
+    texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
 
   function createIslandScene() {
@@ -4001,46 +4159,24 @@
         scene.propRaft = scene.add.sprite(640, 1160, 'sprites', FRAME_MAP.raft).setScale(0.7).setDepth(2).setVisible(false);
         scene.propPalace = scene.add.sprite(2100, 340, 'sprites', FRAME_MAP.palace).setScale(0.85).setDepth(2).setVisible(false);
         scene.propGrave = scene.add.sprite(1210, 740, 'sprites', FRAME_MAP.grave).setScale(0.72).setDepth(2).setVisible(false);
-        scene.boarActors = [];
-        var boarStartSpots = [
-          { x: 520, y: 440 },
-          { x: 420, y: 340 },
-          { x: 660, y: 460 }
-        ];
+        scene.wildlifeActors = [];
         for (var bi = 0; bi < 3; bi++) {
-          var bSpot = boarStartSpots[bi];
-          var bContainer = scene.add.container(bSpot.x, bSpot.y).setDepth(44).setVisible(false);
+          var bContainer = scene.add.container(0, 0).setDepth(44).setVisible(false);
           var bShadow = scene.add.ellipse(0, 18, 46, 16, 0x000000, 0.34);
-          var bRing = scene.add.circle(0, 12, 26, 0xff3b4e, 0).setStrokeStyle(2, 0xff4d5a, 0.85).setVisible(false);
           var bSprite = scene.add.sprite(0, 0, 'sprites', FRAME_MAP.boar).setScale(0.92);
-          var bBadge = scene.add.text(0, -34, '🐗', {
+          var bBadge = scene.add.text(0, -34, '!', {
             fontSize: '15px',
             stroke: '#10181d',
             strokeThickness: 3
           }).setOrigin(0.5);
-          bContainer.add([bShadow, bRing, bSprite, bBadge]);
-          scene.boarActors.push({
-            index: bi,
+          bContainer.add([bShadow, bSprite, bBadge]);
+          scene.wildlifeActors.push({
             container: bContainer,
-            shadow: bShadow,
-            aggroRing: bRing,
             sprite: bSprite,
             badge: bBadge,
-            role: 'AMBIENT',
-            aiState: 'PROWL',
-            targetId: null,
-            targetX: bSpot.x,
-            targetY: bSpot.y,
-            stateTimer: 0,
-            attackCooldown: 0,
-            dustTimer: 0,
-            raidRepelDelay: 999,
-            baseScale: 0.92,
-            active: false,
-            orbitAngle: bi * 2.1
+            active: false
           });
         }
-        scene.propBoar = scene.boarActors[0].container;
         scene.lastBeastIncKey = null;
         scene.propOmen = scene.add.sprite(1320, 620, 'sprites', FRAME_MAP.omen).setScale(0.95).setDepth(3).setVisible(false);
         scene.propRebelTotem = scene.textures.exists('sprites_rebel') ? scene.add.sprite(2085, 1080, 'sprites_rebel', (Bundle.rebelFrameMap && Bundle.rebelFrameMap.rebel_totem) || 3).setScale(1.0).setDepth(3).setVisible(false) : null;
@@ -4089,6 +4225,10 @@
             scene.isDragging = false;
             var liveSt = (state.storages || []).find(function (x) { return x.id === storage.id; });
             if (!liveSt) return;
+            if (!liveSt.built) {
+              scene.spawnFloat(liveSt.x, liveSt.y - 42, '🔨 ' + liveSt.name + ' 제작 중', '#ffd166');
+              return;
+            }
             var capsNow = Engine.getStorageCapacities ? Engine.getStorageCapacities(state) : {};
             var hpPct = Math.round((liveSt.hp / Math.max(1, liveSt.maxHp)) * 100);
             var rkLabels = { food: '식량', water: '식수', wood: '목재', stone: '석재', fiber: '덩굴', herb: '약초', hide: '가죽', weapons: '무기' };
@@ -4208,17 +4348,20 @@
         scene.fireGlowOuter = scene.add.circle(480, 1070, 190, 0xff9f43, 0).setDepth(15);
         scene.fireGlowInner = scene.add.circle(480, 1070, 105, 0xffd166, 0).setDepth(15);
 
-        // 안개(Fog of War)
+        // 잠긴 구역에 고정된 안개 베일과 가볍게 흐르는 윗층
+        createMistTexture(scene);
+        scene.animateMist = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         scene.fogMap = {};
-        Object.keys(Spec.zones).forEach(function (zk) {
+        Object.keys(Spec.zones).forEach(function (zk, index) {
           var z = Spec.zones[zk];
           var grp = scene.add.container(z.anchorX, z.anchorY).setDepth(12);
-          for (var i = 0; i < 6; i++) {
-            var ox = (i % 3 - 1) * (z.width * 0.24);
-            var oy = (Math.floor(i / 3) - 0.5) * (z.height * 0.25);
-            grp.add(scene.add.ellipse(ox, oy, z.width * 0.56, z.height * 0.56, 0xd8e6e8, 0.78));
-          }
-          grp.setVisible(Boolean(z.fogInitially));
+          var veil = scene.add.image(0, 0, 'island_mist').setDisplaySize(z.width * 1.28, z.height * 1.28);
+          var drift = scene.add.image(0, 0, 'island_mist').setDisplaySize(z.width * 1.18, z.height * 1.08).setAlpha(0.35).setFlipX(index % 2 === 0);
+          grp.add([veil, drift]);
+          grp.mistDrift = drift;
+          grp.mistPhase = index * 1.9;
+          grp.fogLocked = Boolean(z.fogInitially);
+          grp.setVisible(grp.fogLocked);
           scene.fogMap[zk] = grp;
         });
 
@@ -4371,7 +4514,7 @@
               var cam = activeScene.cameras.main;
               var d = Math.max(10, touchDist(e.touches[0], e.touches[1]));
               var minZ = getEffectiveMinZoom(cam);
-              var maxZ = Spec.meta.camera.maxZoom;
+              var maxZ = Math.max(Spec.meta.camera.maxZoom, minZ);
               cam.zoom = Math.max(minZ, Math.min(maxZ, pinchState.startZoom * (d / pinchState.startDist)));
               var mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
               var my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
@@ -4398,7 +4541,6 @@
           cam.setBounds(0, 0, WORLD_W, WORLD_H);
           var minZ = getEffectiveMinZoom(cam);
           if (cam.zoom < minZ) cam.setZoom(minZ);
-          if (cam.zoom > Spec.meta.camera.maxZoom) cam.setZoom(Spec.meta.camera.maxZoom);
         });
 
         scene.focusZone = function (zoneId) {
@@ -4407,9 +4549,9 @@
         };
 
         scene.focusBeast = function () {
-          if (scene.boarActors) {
-            for (var fb = 0; fb < scene.boarActors.length; fb++) {
-              var ba = scene.boarActors[fb];
+          if (scene.wildlifeActors) {
+            for (var fb = 0; fb < scene.wildlifeActors.length; fb++) {
+              var ba = scene.wildlifeActors[fb];
               if (ba && ba.active && ba.container && ba.container.visible) {
                 scene.cameras.main.pan(ba.container.x, ba.container.y, 380, 'Sine.easeInOut');
                 return;
@@ -4437,7 +4579,7 @@
         scene.adjustZoom = function (delta) {
           var cam = scene.cameras.main;
           var minZ = getEffectiveMinZoom(cam);
-          var nextZoom = Math.max(minZ, Math.min(Spec.meta.camera.maxZoom, cam.zoom + delta));
+          var nextZoom = Math.max(minZ, Math.min(Math.max(Spec.meta.camera.maxZoom, minZ), cam.zoom + delta));
           scene.tweens.add({ targets: cam, zoom: nextZoom, duration: 180, ease: 'Sine.easeOut' });
         };
 
@@ -4553,6 +4695,15 @@
             n.liveAction = 'REST';
             return;
           }
+          if (v.activity === 'CRAFT_STORAGE') {
+            var construction = (state.storages || []).find(function (st) { return st.id === v.storageTargetId; });
+            if (construction) {
+              n.targetX = construction.x + (idx % 2 ? 23 : -23);
+              n.targetY = construction.y + 20;
+              n.liveAction = 'CRAFT_STORAGE';
+              return;
+            }
+          }
           if (v.activity === 'FORAGE_FOOD') {
             var foTier = (state.ecosystem && state.ecosystem.forageTier) || (Engine.computeEcoDistanceTier ? Engine.computeEcoDistanceTier(state.ecosystem ? state.ecosystem.forage : 100) : 'NEAR');
             var useFishingSpot = Boolean(state.ecosystem && state.ecosystem.marineFishingActive && Math.random() < 0.35);
@@ -4610,7 +4761,9 @@
           Object.keys(scene.fogMap).forEach(function (zk) {
             var unlocked = st.unlockedZones.indexOf(zk) !== -1;
             var fog = scene.fogMap[zk];
-            fog.setVisible(!unlocked).setAlpha(unlocked ? 0 : 0.72);
+            scene.tweens.killTweensOf(fog);
+            fog.fogLocked = !unlocked;
+            fog.setVisible(fog.fogLocked).setAlpha(1);
           });
           if (scene.growthProps) {
             scene.growthProps.forEach(function (gp) {
@@ -4623,32 +4776,8 @@
           if (scene.romanceMidIcons) {
             scene.romanceMidIcons.forEach(function (ic) { ic.setVisible(false); });
           }
-          if (scene.boarActors) {
-            var rSpots = [
-              { x: 520, y: 440 },
-              { x: 420, y: 340 },
-              { x: 660, y: 460 }
-            ];
-            scene.boarActors.forEach(function (ba, idx) {
-              var rs = rSpots[idx] || rSpots[0];
-              ba.container.setPosition(rs.x, rs.y).setVisible(false);
-              ba.sprite.clearTint().setAngle(0).setPosition(0, 0).setScale(0.92);
-              ba.aggroRing.setVisible(false);
-              ba.badge.setText('🐗');
-              ba.role = 'AMBIENT';
-              ba.aiState = 'PROWL';
-              ba.targetId = null;
-              ba.targetX = rs.x;
-              ba.targetY = rs.y;
-              ba.stateTimer = 0;
-              ba.attackCooldown = 0;
-              ba.dustTimer = 0;
-              ba.raidRepelDelay = 999;
-              ba.baseScale = 0.92;
-              ba.active = false;
-            });
-            scene.lastBeastIncKey = null;
-          }
+          scene.wildlifeActors.forEach(hideWildlifeActor);
+          scene.lastBeastIncKey = null;
           if (scene.storageNodes) {
             Object.keys(scene.storageNodes).forEach(function (sid) {
               var sn = scene.storageNodes[sid];
@@ -4685,11 +4814,11 @@
           Object.keys(scene.fogMap).forEach(function (zk) {
             var unlocked = st.unlockedZones.indexOf(zk) !== -1;
             var fog = scene.fogMap[zk];
-            if (unlocked && fog.visible) {
-              scene.tweens.add({ targets: fog, alpha: 0, duration: 700, onComplete: function () { fog.setVisible(false); } });
-            } else if (!unlocked && !fog.visible) {
-              fog.setVisible(true).setAlpha(0.72);
-            }
+            if (fog.fogLocked === !unlocked) return;
+            fog.fogLocked = !unlocked;
+            scene.tweens.killTweensOf(fog);
+            if (!unlocked) fog.setVisible(true).setAlpha(1);
+            else scene.tweens.add({ targets: fog, alpha: 0, duration: scene.animateMist ? 1150 : 120, ease: 'Sine.easeOut', onComplete: function () { fog.setVisible(false); } });
           });
 
           var camp = Spec.zones[st.mainCampZone] || Spec.zones.COAST;
@@ -4726,93 +4855,7 @@
           scene.propGrave.setVisible(st.totalDeaths > 0);
 
           var inc = st.activeIncident;
-          var isBeastInc = Boolean(inc && (inc.id === 'inc_wild_boar_raid' || inc.id === 'inc_beast_pack_prowl' || inc.id === 'inc_ferocious_beast' || inc.id === 'inc_tiger_hunt'));
-          if (scene.boarActors) {
-            if (isBeastInc) {
-              var bKey = inc.id + '_' + inc.dayStarted;
-              if (bKey !== scene.lastBeastIncKey) {
-                scene.lastBeastIncKey = bKey;
-                var raidCount = inc.id === 'inc_beast_pack_prowl' ? 3 : (inc.id === 'inc_wild_boar_raid' ? 2 : 1);
-                var raidScale = (inc.id === 'inc_ferocious_beast' || inc.id === 'inc_tiger_hunt') ? 1.18 : 0.96;
-                var bz = Spec.zones[inc.zone] || Spec.zones.FOREST;
-                var anchorX = bz.anchorX;
-                var anchorY = bz.anchorY;
-                if (Array.isArray(inc.targetIds) && inc.targetIds.length > 0 && scene.villagerNodes[inc.targetIds[0]] && scene.villagerNodes[inc.targetIds[0]].container.visible) {
-                  anchorX = scene.villagerNodes[inc.targetIds[0]].container.x;
-                  anchorY = scene.villagerNodes[inc.targetIds[0]].container.y;
-                }
-                scene.boarActors.forEach(function (ba, idx) {
-                  if (idx < raidCount) {
-                    var sAng = (idx * 2.15) - 0.8;
-                    var sx = Math.max(140, Math.min(WORLD_W - 140, anchorX + Math.cos(sAng) * 210));
-                    var sy = Math.max(140, Math.min(WORLD_H - 140, anchorY + Math.sin(sAng) * 160));
-                    ba.active = true;
-                    ba.role = 'RAID';
-                    ba.aiState = 'CHARGE';
-                    ba.baseScale = raidScale;
-                    ba.sprite.setScale(raidScale);
-                    ba.container.setPosition(sx, sy).setVisible(true);
-                    ba.targetId = (Array.isArray(inc.targetIds) && inc.targetIds.length > 0)
-                      ? inc.targetIds[idx % inc.targetIds.length]
-                      : null;
-                    ba.stateTimer = 0;
-                    ba.attackCooldown = 0.25;
-                    ba.dustTimer = 0;
-                    ba.raidRepelDelay = inc.repelled ? 3.8 : 999;
-                    ba.aggroRing.setVisible(true);
-                    ba.badge.setText('💢');
-                  } else {
-                    ba.active = false;
-                    ba.role = 'AMBIENT';
-                    ba.container.setVisible(false);
-                    ba.aggroRing.setVisible(false);
-                  }
-                });
-              } else {
-                scene.boarActors.forEach(function (ba) {
-                  if (ba.active && ba.role === 'RAID' && inc.repelled) {
-                    ba.raidRepelDelay = Math.min(ba.raidRepelDelay, 2.5);
-                  }
-                });
-              }
-            } else {
-              scene.lastBeastIncKey = null;
-              var canAmbient = st.unlockedZones.indexOf('FOREST') !== -1
-                && st.phase !== GAME_PHASES.ENDED
-                && (!st.ecosystem || st.ecosystem.herbivores > 15);
-              scene.boarActors.forEach(function (ba, idx) {
-                if (idx === 0) {
-                  if (!canAmbient) {
-                    ba.active = false;
-                    ba.container.setVisible(false);
-                    ba.aggroRing.setVisible(false);
-                    ba.role = 'AMBIENT';
-                    return;
-                  }
-                  ba.active = true;
-                  ba.container.setVisible(true);
-                  ba.baseScale = 0.9;
-                  ba.sprite.setScale(0.9);
-                  if (ba.role === 'RAID') {
-                    ba.role = 'AMBIENT';
-                    ba.aiState = 'RETREAT';
-                    ba.targetId = null;
-                    ba.targetX = 360;
-                    ba.targetY = 300;
-                    ba.stateTimer = 2.6;
-                    ba.sprite.clearTint();
-                    ba.aggroRing.setVisible(false);
-                    ba.badge.setText('💨');
-                  }
-                } else {
-                  ba.active = false;
-                  ba.role = 'AMBIENT';
-                  ba.container.setVisible(false);
-                  ba.aggroRing.setVisible(false);
-                }
-              });
-            }
-          }
+          syncWildlifeActors(scene, inc);
           scene.propOmen.setVisible(st.activeWeather === WEATHER_TYPES.BLOOD_MOON);
           if (scene.propRebelTotem) scene.propRebelTotem.setVisible(Boolean(st.rebelTribe && st.rebelTribe.founded));
 
@@ -4866,9 +4909,17 @@
             st.storages.forEach(function (storage) {
               var sn = scene.ensureStorageNode(storage);
               if (!sn) return;
-              sn.container.setVisible(Boolean(storage.built));
-              if (!storage.built) return;
+              var underConstruction = !storage.built && storage.buildProgress > 0;
+              sn.container.setVisible(Boolean(storage.built || underConstruction));
+              if (!sn.container.visible) return;
               sn.container.setPosition(storage.x, storage.y).setDepth(Math.round(storage.y / 10));
+              sn.sprite.setAlpha(underConstruction ? 0.55 : 1);
+              if (underConstruction) {
+                sn.sprite.clearTint().setAngle(0).setScale(sn.baseScale * 0.83);
+                sn.barGfx.clear();
+                sn.statusTxt.setText('🔨 제작 중').setColor('#ffd166').setVisible(true);
+                return;
+              }
               var hpRatio = storage.hp / Math.max(1, storage.maxHp);
               if (storage.destroyed || storage.hp <= 0) {
                 sn.sprite.setTint(0x4a4340).setAngle(-28).setScale(sn.baseScale, sn.baseScale * 0.65);
@@ -5125,7 +5176,8 @@
 
         scene.cameras.main.centerOn(Spec.zones.COAST.anchorX, Spec.zones.COAST.anchorY);
         var initZoom = isMobileTouch() ? 1.15 : Spec.meta.camera.defaultZoom;
-        scene.cameras.main.setZoom(Math.max(getEffectiveMinZoom(scene.cameras.main), Math.min(Spec.meta.camera.maxZoom, initZoom)));
+        var initialMinZoom = getEffectiveMinZoom(scene.cameras.main);
+        scene.cameras.main.setZoom(Math.max(initialMinZoom, Math.min(Math.max(Spec.meta.camera.maxZoom, initialMinZoom), initZoom)));
         scene.syncState(state);
         updateRoster();
       },
@@ -5170,6 +5222,13 @@
         scene.fireGlowInner.setFillStyle(0xffd166, glowStrength * 1.15);
 
         // 3) 빗줄기
+        if (scene.animateMist) {
+          Object.values(scene.fogMap).forEach(function (fog) {
+            if (!fog.visible) return;
+            fog.mistDrift.x = Math.sin(time / 5100 + fog.mistPhase) * 26;
+            fog.mistDrift.y = Math.cos(time / 6800 + fog.mistPhase) * 14;
+          });
+        }
         var raining = state.activeWeather === WEATHER_TYPES.RAIN || state.activeWeather === WEATHER_TYPES.TYPHOON;
         for (var r = 0; r < scene.rainDrops.length; r++) {
           var drop = scene.rainDrops[r];
@@ -5342,290 +5401,7 @@
         var walkSpeed = 92 * Math.max(0.5, effSpeed);
         if (scene.combatGraphics) scene.combatGraphics.clear();
 
-        // 4-A) 능동형 야생 멧돼지 / 맹수 추적·돌진·배회 AI
-        var activeBoars = [];
-        if (scene.boarActors) {
-          var liveInc = state.activeIncident;
-          var visibleVillagers = state.villagers.filter(function (vv) {
-            return vv.alive && scene.villagerNodes[vv.id] && scene.villagerNodes[vv.id].container.visible;
-          });
-          var fSpotsAll = ZONE_SPOTS.FOREST || [{ x: 460, y: 310 }];
-
-          scene.boarActors.forEach(function (b) {
-            if (!b.active || !b.container.visible) return;
-            if (simRunning) {
-              if (b.attackCooldown > 0) b.attackCooldown -= dt * Math.max(0.5, effSpeed);
-              if (b.dustTimer > 0) b.dustTimer -= dt * Math.max(0.5, effSpeed);
-
-              var bx = b.container.x;
-              var by = b.container.y;
-
-              if (b.role === 'RAID') {
-                if (liveInc && liveInc.repelled) {
-                  b.raidRepelDelay -= dt * Math.max(0.5, effSpeed);
-                  if (b.raidRepelDelay <= 0 && b.aiState !== 'RETREAT') {
-                    b.aiState = 'RETREAT';
-                    b.targetX = 240;
-                    b.targetY = 220;
-                    b.sprite.clearTint();
-                    b.aggroRing.setVisible(false);
-                    b.badge.setText('💨');
-                  }
-                }
-
-                if (b.aiState === 'RETREAT') {
-                  var rdx = b.targetX - bx;
-                  var rdy = b.targetY - by;
-                  var rdist = Math.hypot(rdx, rdy);
-                  if (rdist > 18) {
-                    var rstep = Math.min(rdist, walkSpeed * 2.1 * dt);
-                    b.container.x += (rdx / rdist) * rstep;
-                    b.container.y += (rdy / rdist) * rstep;
-                    b.sprite.setFlipX(rdx < 0);
-                    b.sprite.setAngle(rdx < 0 ? -8 : 8);
-                    b.sprite.y = -Math.abs(Math.sin(time * 0.024 + b.index)) * 7;
-                  } else {
-                    if (b.index > 0) {
-                      b.active = false;
-                      b.container.setVisible(false);
-                      return;
-                    }
-                    b.role = 'AMBIENT';
-                    b.aiState = 'PROWL';
-                    b.targetId = null;
-                    b.badge.setText('🐗');
-                    b.sprite.setAngle(0);
-                  }
-                } else {
-                  var tNode = null;
-                  var tVillager = null;
-                  if (b.targetId && scene.villagerNodes[b.targetId] && scene.villagerNodes[b.targetId].container.visible) {
-                    tVillager = visibleVillagers.find(function (vv) { return vv.id === b.targetId; }) || null;
-                    if (tVillager) tNode = scene.villagerNodes[tVillager.id];
-                  }
-                  if (!tNode && liveInc) {
-                    var prioIds = [];
-                    if (Array.isArray(liveInc.targetIds)) prioIds = prioIds.concat(liveInc.targetIds);
-                    if (Array.isArray(liveInc.defenderIds)) prioIds = prioIds.concat(liveInc.defenderIds);
-                    var prioPool = visibleVillagers.filter(function (vv) { return prioIds.indexOf(vv.id) !== -1; });
-                    if (prioPool.length > 0) {
-                      tVillager = prioPool[b.index % prioPool.length];
-                      b.targetId = tVillager.id;
-                      tNode = scene.villagerNodes[tVillager.id];
-                    }
-                  }
-                  if (!tNode && visibleVillagers.length > 0) {
-                    var bestD = 99999;
-                    var bestV = null;
-                    for (var vi = 0; vi < visibleVillagers.length; vi++) {
-                      var cv = visibleVillagers[vi];
-                      var cn = scene.villagerNodes[cv.id];
-                      var vd = Math.hypot(cn.container.x - bx, cn.container.y - by);
-                      if (vd < bestD) { bestD = vd; bestV = cv; }
-                    }
-                    if (bestV) {
-                      tVillager = bestV;
-                      b.targetId = bestV.id;
-                      tNode = scene.villagerNodes[bestV.id];
-                    }
-                  }
-
-                  if (tNode) {
-                    var tx = tNode.container.x;
-                    var ty = tNode.container.y;
-                    var tdx = tx - bx;
-                    var tdy = ty - by;
-                    var tdist = Math.hypot(tdx, tdy);
-
-                    if (b.aiState === 'PROWL' || b.aiState === 'STALK') b.aiState = 'CHARGE';
-
-                    if (b.aiState === 'CIRCLE') {
-                      b.stateTimer -= dt * Math.max(0.5, effSpeed);
-                      b.orbitAngle += dt * 3.8 * (b.index % 2 === 0 ? 1 : -1);
-                      var ox = tx + Math.cos(b.orbitAngle) * 76;
-                      var oy = ty + Math.sin(b.orbitAngle) * 58;
-                      var odx = ox - bx;
-                      var ody = oy - by;
-                      var odist = Math.max(1, Math.hypot(odx, ody));
-                      var ostep = Math.min(odist, walkSpeed * 1.45 * dt);
-                      b.container.x += (odx / odist) * ostep;
-                      b.container.y += (ody / odist) * ostep;
-                      b.sprite.setFlipX(tdx < 0);
-                      b.sprite.setAngle(0);
-                      b.sprite.y = -Math.abs(Math.sin(time * 0.02 + b.index)) * 5;
-                      b.badge.setText('🐗');
-                      if (b.stateTimer <= 0) {
-                        b.aiState = 'CHARGE';
-                        b.badge.setText('💢');
-                      }
-                    } else {
-                      var cSpd = walkSpeed * (b.index === 0 ? 2.25 : 2.05);
-                      if (tdist > 44) {
-                        var bstep = Math.min(tdist, cSpd * dt);
-                        b.container.x += (tdx / tdist) * bstep;
-                        b.container.y += (tdy / tdist) * bstep;
-                        b.sprite.setFlipX(tdx < 0);
-                        b.sprite.setAngle(tdx < 0 ? -12 : 12);
-                        b.sprite.y = -Math.abs(Math.sin(time * 0.028 + b.index * 2)) * 9;
-                        b.sprite.setTint(0xffb4a2);
-                        b.aggroRing.setVisible(true);
-                        var ringPulse = 0.92 + Math.sin(time * 0.016 + b.index) * 0.16;
-                        b.aggroRing.setScale(ringPulse);
-                        b.badge.setText('💢');
-                        if (b.dustTimer <= 0) {
-                          b.dustTimer = 0.65;
-                          scene.spawnFloat(bx, by + 10, '💨', '#f1faee');
-                        }
-                      } else if (b.attackCooldown <= 0) {
-                        b.attackCooldown = 1.15;
-                        b.aiState = 'CIRCLE';
-                        b.stateTimer = 0.65;
-                        b.orbitAngle = Math.atan2(by - ty, bx - tx);
-                        var lDirX = tdx / Math.max(1, tdist);
-                        var lDirY = tdy / Math.max(1, tdist);
-                        scene.tweens.add({
-                          targets: b.sprite,
-                          x: lDirX * 16,
-                          y: lDirY * 10 - 6,
-                          duration: 95,
-                          yoyo: true,
-                          ease: 'Quad.easeOut'
-                        });
-                        tNode.sprite.setTint(0xff3b4e);
-                        (function (targetSp) {
-                          scene.time.delayedCall(180, function () {
-                            if (targetSp && targetSp.active) targetSp.clearTint();
-                          });
-                        })(tNode.sprite);
-                        if (scene.combatGraphics) {
-                          scene.combatGraphics.lineStyle(2.5, 0xff4d5a, 0.72);
-                          scene.combatGraphics.lineBetween(bx, by - 4, tx, ty - 8);
-                        }
-                        scene.spawnFloat((bx + tx) / 2, (by + ty) / 2 - 22, Math.random() < 0.5 ? '💥' : '🐗!', '#ffe169');
-                        scene.shake(110, 0.004);
-                        if (time - lastLiveClashSfx > 1400) {
-                          lastLiveClashSfx = time;
-                          Audio.playClash();
-                        }
-                      }
-                    }
-                  }
-                }
-              } else {
-                // AMBIENT 모드: 평소에도 숲을 배회하며 접근한 생존자를 추적·위협 돌진
-                var scanRange = (state.campfire < 42 || period === 'NIGHT') ? 460 : 360;
-                var nearV = null;
-                var nearD = scanRange;
-                for (var avi = 0; avi < visibleVillagers.length; avi++) {
-                  var av = visibleVillagers[avi];
-                  var an = scene.villagerNodes[av.id];
-                  var ad = Math.hypot(an.container.x - bx, an.container.y - by);
-                  var effR = av.zone === ZONES.FOREST ? Math.max(scanRange, 460) : scanRange;
-                  if (ad < effR && ad < nearD) {
-                    nearD = ad;
-                    nearV = av;
-                  }
-                }
-
-                if (b.aiState === 'RETREAT') {
-                  b.stateTimer -= dt * Math.max(0.5, effSpeed);
-                  var ardx = b.targetX - bx;
-                  var ardy = b.targetY - by;
-                  var ardist = Math.hypot(ardx, ardy);
-                  if (ardist > 18 && b.stateTimer > 0) {
-                    var arstep = Math.min(ardist, walkSpeed * 1.55 * dt);
-                    b.container.x += (ardx / ardist) * arstep;
-                    b.container.y += (ardy / ardist) * arstep;
-                    b.sprite.setFlipX(ardx < 0);
-                    b.sprite.setAngle(0);
-                    b.sprite.y = -Math.abs(Math.sin(time * 0.02)) * 6;
-                  } else {
-                    b.aiState = 'PROWL';
-                    b.sprite.clearTint();
-                    b.aggroRing.setVisible(false);
-                    b.badge.setText('🐗');
-                    var np = fSpotsAll[Math.floor(Math.random() * fSpotsAll.length)];
-                    b.targetX = np.x + (Math.random() - 0.5) * 90;
-                    b.targetY = np.y + (Math.random() - 0.5) * 70;
-                  }
-                } else if (nearV && b.attackCooldown <= 0) {
-                  var nn = scene.villagerNodes[nearV.id];
-                  var ndx = nn.container.x - bx;
-                  var ndy = nn.container.y - by;
-                  var ndist = Math.hypot(ndx, ndy);
-                  var isShooer = nearV.role === ROLE_TYPES.PEACEKEEPER
-                    || (Array.isArray(nearV.traits) && (nearV.traits.indexOf('BRAWLER') !== -1 || nearV.traits.indexOf('HERCULEAN') !== -1));
-
-                  if (ndist < 55 || (isShooer && ndist < 95)) {
-                    b.attackCooldown = 3.2;
-                    b.aiState = 'RETREAT';
-                    b.stateTimer = 2.8;
-                    b.sprite.clearTint();
-                    b.aggroRing.setVisible(false);
-                    var shooSpot = fSpotsAll[Math.floor(Math.random() * fSpotsAll.length)];
-                    b.targetX = shooSpot.x + (Math.random() - 0.5) * 80;
-                    b.targetY = shooSpot.y + (Math.random() - 0.5) * 60;
-                    b.badge.setText('💨');
-                    scene.spawnFloat(bx, by - 32, isShooer ? '🛡!' : '🐗!', isShooer ? '#9bf6e8' : '#ffe169');
-                  } else if (ndist < 145) {
-                    b.aiState = 'CHARGE';
-                    var feintStep = Math.min(ndist, walkSpeed * 1.95 * dt);
-                    b.container.x += (ndx / ndist) * feintStep;
-                    b.container.y += (ndy / ndist) * feintStep;
-                    b.sprite.setFlipX(ndx < 0);
-                    b.sprite.setAngle(ndx < 0 ? -10 : 10);
-                    b.sprite.y = -Math.abs(Math.sin(time * 0.026)) * 8;
-                    b.sprite.setTint(0xffcab8);
-                    b.aggroRing.setVisible(true);
-                    b.badge.setText('💢');
-                    if (b.dustTimer <= 0) {
-                      b.dustTimer = 0.7;
-                      scene.spawnFloat(bx, by + 10, '💨', '#f1faee');
-                    }
-                  } else {
-                    b.aiState = 'STALK';
-                    var stalkStep = Math.min(ndist, walkSpeed * 1.35 * dt);
-                    b.container.x += (ndx / ndist) * stalkStep;
-                    b.container.y += (ndy / ndist) * stalkStep;
-                    b.sprite.setFlipX(ndx < 0);
-                    b.sprite.setAngle(0);
-                    b.sprite.y = -Math.abs(Math.sin(time * 0.018)) * 5;
-                    b.sprite.clearTint();
-                    b.aggroRing.setVisible(false);
-                    b.badge.setText('👀');
-                  }
-                } else {
-                  b.aiState = 'PROWL';
-                  b.sprite.clearTint();
-                  b.aggroRing.setVisible(false);
-                  b.badge.setText('🐗');
-                  var pdx = b.targetX - bx;
-                  var pdy = b.targetY - by;
-                  var pdist = Math.hypot(pdx, pdy);
-                  if (pdist > 14) {
-                    var pstep = Math.min(pdist, walkSpeed * 0.95 * dt);
-                    b.container.x += (pdx / pdist) * pstep;
-                    b.container.y += (pdy / pdist) * pstep;
-                    b.sprite.setFlipX(pdx < 0);
-                    b.sprite.setAngle(0);
-                    b.sprite.y = -Math.abs(Math.sin(time * 0.015)) * 5;
-                  } else {
-                    var driftNearCamp = (state.campfire < 42 || period === 'NIGHT') && Math.random() < 0.45;
-                    var pPool = driftNearCamp ? (ZONE_SPOTS[state.mainCampZone] || fSpotsAll) : fSpotsAll;
-                    var nextP = pPool[Math.floor(Math.random() * pPool.length)];
-                    b.targetX = nextP.x + (Math.random() - 0.5) * 110;
-                    b.targetY = nextP.y + (Math.random() - 0.5) * 80;
-                  }
-                }
-              }
-
-              b.container.x = Math.max(120, Math.min(WORLD_W - 120, b.container.x));
-              b.container.y = Math.max(120, Math.min(WORLD_H - 120, b.container.y));
-            }
-            b.container.setDepth(Math.round(b.container.y / 10));
-            activeBoars.push(b);
-          });
-        }
+        updateWildlifeActors(scene, dt);
 
         state.villagers.forEach(function (v, idx) {
           var n = scene.villagerNodes[v.id];
@@ -5694,73 +5470,27 @@
               }
             }
             n.sprite.x = 0;
-            // 4-B) 야생 멧돼지/맹수 위협 시 실시간 도주 또는 보안관/전투원 요격
-            if (!state.civilWar.active && v.lifeStage !== LIFE_STAGES.CHILD && activeBoars.length > 0) {
-              var threatBoar = null;
-              var threatDist = 99999;
-              for (var tbi = 0; tbi < activeBoars.length; tbi++) {
-                var candB = activeBoars[tbi];
-                if (candB.aiState !== 'CHARGE' && candB.aiState !== 'STALK') continue;
-                var tdB = Math.hypot(candB.container.x - n.container.x, candB.container.y - n.container.y);
-                if (tdB < threatDist) { threatDist = tdB; threatBoar = candB; }
-              }
-              if (threatBoar) {
-                var incDef = state.activeIncident && Array.isArray(state.activeIncident.defenderIds) && state.activeIncident.defenderIds.indexOf(v.id) !== -1;
-                var isDefender = v.role === ROLE_TYPES.PEACEKEEPER
-                  || incDef
-                  || (threatBoar.role === 'RAID' && Array.isArray(v.traits) && (v.traits.indexOf('BRAWLER') !== -1 || v.traits.indexOf('HERCULEAN') !== -1));
-                var bdx = threatBoar.container.x - n.container.x;
-                var bdy = threatBoar.container.y - n.container.y;
-                if (isDefender && ((threatBoar.role === 'RAID' && threatDist < 520) || (threatBoar.role === 'AMBIENT' && threatDist < 150))) {
-                  n.sprite.setFlipX(bdx < 0);
-                  n.actIcon.setText(v.role === ROLE_TYPES.PEACEKEEPER ? '🛡' : '⚔');
-                  if (threatDist > 58) {
-                    var iStep = Math.min(threatDist, walkSpeed * 1.45 * dt);
-                    n.container.x += (bdx / Math.max(1, threatDist)) * iStep;
-                    n.container.y += (bdy / Math.max(1, threatDist)) * iStep;
-                    n.sprite.setAngle(0);
-                    n.sprite.y = -Math.abs(Math.sin(time * 0.018 + idx)) * 7;
-                    n.liveState = 'WALK';
-                  } else {
-                    var iSign = bdx < 0 ? -1 : 1;
-                    var iSwing = Math.sin(time * 0.024 + idx);
-                    n.sprite.x = iSign * iSwing * 10;
-                    n.sprite.y = 0;
-                    n.sprite.setAngle(iSign * iSwing * 18);
-                    if (scene.combatGraphics) {
-                      scene.combatGraphics.lineStyle(2.2, 0x70d6ff, 0.72);
-                      scene.combatGraphics.lineBetween(n.container.x, n.container.y - 10, threatBoar.container.x, threatBoar.container.y - 4);
-                    }
-                    n.liveState = 'ACT';
-                  }
-                  n.liveAction = 'FIGHT';
-                  n.container.setDepth(Math.round(n.container.y / 10));
-                  return;
-                } else if (!isDefender && ((threatBoar.role === 'RAID' && threatDist < 280) || (threatBoar.role === 'AMBIENT' && threatBoar.aiState === 'CHARGE' && threatDist < 150))) {
-                  var awayX = -bdx / Math.max(1, threatDist);
-                  var awayY = -bdy / Math.max(1, threatDist);
-                  var fleeCamp = Spec.zones[state.mainCampZone] || Spec.zones.COAST;
-                  var toCampX = (fleeCamp.anchorX - n.container.x) / Math.max(1, Math.hypot(fleeCamp.anchorX - n.container.x, fleeCamp.anchorY - n.container.y));
-                  var toCampY = (fleeCamp.anchorY - n.container.y) / Math.max(1, Math.hypot(fleeCamp.anchorX - n.container.x, fleeCamp.anchorY - n.container.y));
-                  var fvx = awayX * 0.78 + toCampX * 0.22;
-                  var fvy = awayY * 0.78 + toCampY * 0.22;
-                  var fLen = Math.max(1, Math.hypot(fvx, fvy));
-                  var fStep = walkSpeed * 1.32 * dt;
-                  n.container.x = Math.max(120, Math.min(WORLD_W - 120, n.container.x + (fvx / fLen) * fStep));
-                  n.container.y = Math.max(120, Math.min(WORLD_H - 120, n.container.y + (fvy / fLen) * fStep));
-                  n.sprite.setFlipX(fvx < 0);
-                  n.sprite.setAngle(fvx < 0 ? -8 : 8);
-                  n.sprite.y = -Math.abs(Math.sin(time * 0.02 + idx)) * 7;
-                  n.actIcon.setText('😱');
-                  n.liveState = 'WALK';
-                  n.fxTimer -= dt * Math.max(0.5, effSpeed);
-                  if (n.fxTimer <= 0) {
-                    n.fxTimer = 2.0 + Math.random() * 1.2;
-                    scene.spawnFloat(n.container.x, n.container.y - 36, '😱', '#ffd166');
-                  }
-                  n.container.setDepth(Math.round(n.container.y / 10));
-                  return;
-                }
+            var encounter = scene.wildlifeActors.find(function (actor) {
+              return actor.active && actor.outcome !== 'PENDING' && actor.outcome !== 'SHELTERED' && actor.elapsed < 0.55
+                && (actor.defenderIds.indexOf(v.id) !== -1 || actor.targetIds.indexOf(v.id) !== -1);
+            });
+            if (encounter && !state.civilWar.active) {
+              var beastDX = encounter.container.x - n.container.x;
+              var beastDY = encounter.container.y - n.container.y;
+              var beastDistance = Math.hypot(beastDX, beastDY);
+              if (beastDistance > 1 && beastDistance < 225) {
+                var isDefender = encounter.defenderIds.indexOf(v.id) !== -1;
+                var reactionStep = isDefender
+                  ? Math.min(Math.max(0, beastDistance - 48), walkSpeed * dt)
+                  : -walkSpeed * 1.3 * dt;
+                n.container.x += beastDX * reactionStep / beastDistance;
+                n.container.y += beastDY * reactionStep / beastDistance;
+                n.sprite.setFlipX(isDefender ? beastDX < 0 : beastDX > 0);
+                n.actIcon.setText(isDefender ? '\uD83D\uDEE1' : '!');
+                n.liveAction = isDefender ? 'FIGHT' : 'FLEE';
+                n.liveState = reactionStep === 0 ? 'ACT' : 'WALK';
+                n.container.setDepth(Math.round(n.container.y / 10));
+                return;
               }
             }
             // 2세 아동은 실시간으로 살아 있는 엄마/아빠 곁을 추종

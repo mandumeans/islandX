@@ -919,10 +919,10 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   const hpSumBefore = s.villagers.reduce((acc, v) => acc + v.health, 0);
   const sChase = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, Engine.createRng(29002));
   assert(sChase.activeIncident && sChase.activeIncident.isBeastRaid === true, 'Unrepelled boar must persist on day 2');
-  assert.strictEqual(sChase.activeIncident.repelled, false, 'Unarmed camp must fail to repel chasing boar');
-  assert(sChase.logs.some(l => l.message.includes('추격')), 'Day-2 pursuit log must be recorded (phase=' + sChase.phase + ', day=' + sChase.day + ', summary=' + sChase.activeIncident.summary + ')');
-  const hpSumAfter = sChase.villagers.reduce((acc, v) => acc + v.health, 0);
-  assert(hpSumAfter < hpSumBefore || sChase.activeIncident.targetIds.length > 0, 'Day-2 boar pursuit must target/damage a villager');
+  assert.strictEqual(sChase.activeIncident.wildlifeOutcome, 'ESCAPED', 'Next-day pursuit must resolve and mark boar escaped');
+  assert(sChase.logs.some(l => l.message.includes('캠프에서')), 'Day-2 camp pursuit log must be recorded');
+  assert(sChase.activeIncident.targetIds.length > 0, 'Pursuit must retain the specific target id');
+  assert(sChase.incidentCooldowns.inc_wild_boar_raid >= sChase.day + 14, 'Boar cooldown must begin at resolution');
 
   // 이제 보안관+무기를 배치하면 2일차 추격 멧돼지를 격퇴하고 다음 틱에 정리됨
   s.resources.weapons = 5;
@@ -931,51 +931,71 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   s.villagers[0].lifeStage = Types.LIFE_STAGES.ADULT;
   s.villagers[0].faction = Types.FACTION_TYPES.LOYALIST;
   s.villagers[0].tribe = Types.TRIBE_TYPES.COLONY;
+  const cache = s.storages.find(st => st.id === "coast_stockpile");
+  cache.built = true;
+  cache.hp = cache.maxHp;
   const sRepel = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, Engine.createRng(29003));
-  assert(sRepel.activeIncident && sRepel.activeIncident.repelled === true, 'Armed peacekeeper must repel day-2 chasing boar');
-  assert(sRepel.logs.some(l => l.message.includes('몰아냈습니다')), 'Repel skirmish log must be recorded');
+  assert.strictEqual(sRepel.activeIncident.wildlifeOutcome, 'KILLED', 'Armed sheriff must kill the boar during camp pursuit');
+  assert.deepStrictEqual(sRepel.activeIncident.defenderIds, [s.villagers[0].id], 'Camp pursuit must report the sheriff participant');
+  assert.strictEqual(sRepel.resources.hide, s.resources.hide + 5, 'Boar hide loot must be granted once on the kill');
   const sCleared = Engine.dispatch(sRepel, { type: ACTION_TYPES.TICK }, Engine.createRng(29004));
   assert(!sCleared.activeIncident || sCleared.activeIncident.dayStarted !== s.activeIncident.dayStarted, 'Repelled boar incident must clear on next tick');
   console.log('[PASS] 24. v2.9 (active wild boar raid metadata, day-2 camp pursuit, peacekeeper repel)');
 }
 
-// 25. v2.10: 물리 저장소 한도 엄격 제한 & 광장 해금 시 저장소 증설
+// 25. Storage recipes consume materials and assigned crafter work.
 {
   const rng = Engine.createRng(30001);
   let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
-  const initFoodCap = Engine.getStorageCapacity(s, 'food');
-  const initWaterCap = Engine.getStorageCapacity(s, 'water');
-  const initWoodCap = Engine.getStorageCapacity(s, 'wood');
-  assert.strictEqual(initFoodCap, 75, 'Initial COAST food cap should be 75');
-  assert.strictEqual(initWaterCap, 75, 'Initial COAST water cap should be 75');
-  assert.strictEqual(initWoodCap, 70, 'Initial COAST wood cap should be 70');
-
-  Engine.addResource(s, 'food', 500);
-  Engine.addResource(s, 'water', 500);
-  Engine.addResource(s, 'wood', 500);
-  assert.strictEqual(s.resources.food, 75, 'Food must stop filling at storage cap');
-  assert.strictEqual(s.resources.water, 75, 'Water must stop filling at storage cap');
-  assert.strictEqual(s.resources.wood, 70, 'Wood must stop filling at storage cap');
-  const overflow = Engine.addResource(s, 'wood', 15);
-  assert.strictEqual(overflow, 0, 'Full storage must accept 0 additional wood');
-
-  // 광장 해금 -> 신규 저장소 완공 및 저장 한도 확장
-  s.unlockedZones.push(ZONES.PLAZA);
-  s.day = 12;
+  assert(s.storages.every(st => !st.built && st.hp === 0), 'No finished storage on arrival');
+  assert.strictEqual(Engine.getStorageCapacity(s, 'food'), Spec.storageSystem.looseCapacity.food);
+  assert.strictEqual(Engine.addResource(s, 'food', 99), 0, 'Loose supplies have a cap');
+  assert.strictEqual(Engine.getCraftedVaultCapacity(s), 0);
+  s.unlockedZones.push(ZONES.PLAZA, ZONES.HIGHLAND);
+  s.tech.RAFT.stage = 2;
   s.nextVoteDay = 99;
-  s.resources.food = 75;
-  s.resources.water = 75;
+  s.campfire = 85;
+  s.earlyMilestones.fireLit = true;
+  s.earlyMilestones.shelterBuilt = true;
+  s.villagers.forEach(v => {
+    v.role = ROLE_TYPES.BUILDER;
+    v.workDirective = Types.WORK_DIRECTIVES.REST;
+  });
+  const noCrafter = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, Engine.createRng(30002));
+  assert(noCrafter.storages.every(st => !st.built && st.buildProgress === 0), 'Unlocked facilities must wait for a crafter');
+  const firstCrafter = s.villagers[0];
+  firstCrafter.role = ROLE_TYPES.CRAFTER;
+  firstCrafter.stats.dexterity = 1;
+  firstCrafter.workDirective = Types.WORK_DIRECTIVES.WORK;
+  const empty = JSON.parse(JSON.stringify(s));
+  empty.resources.wood = 0;
+  const noMaterials = Engine.dispatch(empty, { type: ACTION_TYPES.TICK }, Engine.createRng(30003));
+  assert(noMaterials.storages.every(st => !st.built && st.buildProgress === 0), 'A crafter cannot start without materials');
+  const rack = Spec.storageSystem.facilities.find(st => st.id === 'coast_food_rack');
+  const fiberBefore = s.resources.fiber;
   s = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
-  assert.strictEqual(Engine.getStorageCapacity(s, 'food'), 170, 'Plaza unlock should expand food cap to 170');
-  assert.strictEqual(Engine.getStorageCapacity(s, 'water'), 170, 'Plaza unlock should expand water cap to 170');
-  assert.strictEqual(Engine.getStorageCapacity(s, 'wood'), 160, 'Plaza unlock should expand wood cap to 160');
-  console.log('[PASS] 25. v2.10 (storage hard caps & PLAZA storage expansion)');
+  let project = s.storages.find(st => st.id === rack.id);
+  assert(!project.built && project.buildProgress > 0, 'A work turn starts an unfinished storage project');
+  assert.strictEqual(s.resources.fiber, fiberBefore - rack.recipe.inputs.fiber);
+  assert.strictEqual(Engine.getStorageCapacity(s, 'food'), Spec.storageSystem.looseCapacity.food);
+  s.villagers[0].workDirective = Types.WORK_DIRECTIVES.REST;
+  s.villagers[1].role = ROLE_TYPES.CRAFTER;
+  s.villagers[1].workDirective = Types.WORK_DIRECTIVES.WORK;
+  s = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
+  project = s.storages.find(st => st.id === rack.id);
+  assert(project.built && project.hp === project.maxHp, 'A second crafter can finish the same project');
+  assert.strictEqual(project.builtById, s.villagers[1].id);
+  assert.strictEqual(s.resources.fiber, fiberBefore - rack.recipe.inputs.fiber, 'Materials are paid only once');
+  assert.strictEqual(Engine.getStorageCapacity(s, 'food'), rack.capacities.food);
+  assert(s.storages.filter(st => st.zone === ZONES.PLAZA).every(st => !st.built));
+  console.log('[PASS] 25. Storage recipe materials, crafter handoff, capacity and no automatic unlock construction');
 }
 
 // 26. v2.10: 태풍 저장소 파괴·저장 자원 소실·건축가 자동 복구
 {
   const rng = Engine.createRng(30002);
   let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
+  s.storages.filter(st => st.zone === ZONES.COAST).forEach(st => { st.built = true; st.hp = st.maxHp; });
   s.resources.food = 75;
   s.resources.water = 75;
   s.resources.wood = 70;
@@ -1032,6 +1052,35 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   const startMult = Engine.getWildernessWorkMult(s);
   assert(startMult < 0.8, 'Early wilderness workMult must start clumsy (< 0.8), got ' + startMult);
 
+  function campfireDay(day, fireLit, campfire) {
+    const trial = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, Engine.createRng(6391));
+    trial.day = day - 1;
+    trial.lastIncidentDay = trial.day;
+    trial.nextVoteDay = 99;
+    trial.campfire = campfire;
+    trial.resources.wood = 0;
+    trial.earlyMilestones.fireLit = fireLit;
+    trial.earlyMilestones.shelterBuilt = true;
+    trial.villagers.forEach((v, index) => {
+      v.age = 25;
+      v.lifeStage = Types.LIFE_STAGES.ADULT;
+      v.traits = [];
+      v.sideEffects = [];
+      v.stats.willpower = 10;
+      v.health = 90;
+      v.stress = 25;
+      v.fatigue = 0;
+      v.role = index === 0 ? ROLE_TYPES.WOODCUTTER : ROLE_TYPES.BUILDER;
+      v.workDirective = Types.WORK_DIRECTIVES.WORK;
+    });
+    return Engine.dispatch(trial, { type: ACTION_TYPES.TICK }, () => 0.99).villagers.at(-1);
+  }
+  for (const [day, fireLit, healthLoss, stressGain] of [[1, false, 2, 4], [6, false, 2, 4], [7, false, 4, 6], [1, true, 4, 6]]) {
+    const cold = campfireDay(day, fireLit, 0);
+    const warm = campfireDay(day, fireLit, 70);
+    assert.deepStrictEqual([warm.health - cold.health, cold.stress - warm.stress], [healthLoss, stressGain], 'Cold penalties must match the first-fire grace window');
+  }
+
   s.resources.food = 75;
   s.resources.water = 75;
   s.resources.wood = 40;
@@ -1084,7 +1133,11 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   v.equipment.tool = 'torch';
 
   // 보관함 적재 한도 및 지급/교환
-  assert.strictEqual(Engine.getCraftedVaultCapacity(s), 16, 'Initial craftedVault capacity should be 16');
+  assert.strictEqual(Engine.addToCraftedVault(s, 'stone_axe', 1), 0, 'No shared vault before construction');
+  const stockpile = s.storages.find(st => st.id === 'coast_stockpile');
+  stockpile.built = true;
+  stockpile.hp = stockpile.maxHp;
+  assert.strictEqual(Engine.getCraftedVaultCapacity(s), 16, 'The completed stockpile provides 16 slots');
   Engine.addToCraftedVault(s, 'stone_axe', 1);
   Engine.addToCraftedVault(s, 'wild_cigarette', 2);
   assert.strictEqual(Engine.getCraftedVaultCount(s), 3);
@@ -1173,4 +1226,49 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   console.log('[PASS] 30. v2.14 (non-linear eco rings NEAR/MID/FAR, fatigue scaling, farm plot cycle & typhoon crop loss)');
 }
 
-console.log('\nALL 30 ENGINE UNIT TESTS PASSED!');
+// 31. Wildlife regressions: queued tiger agenda remains alive until voting, fatal hunt uses death system once
+{
+  const rng = Engine.createRng(35001);
+  let queued = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
+  queued.endlessMode = true;
+  queued.lastRegimeReformDay = -99;
+  queued = Engine.dispatch(queued, { type: ACTION_TYPES.PROPOSE_REGIME_REFORM }, rng);
+  assert(queued.activeVote, 'A blocking agenda vote must exist for the queue regression');
+  queued.activeIncident = { id: 'inc_tiger_hunt', title: 'Tiger', category: 'WILDLIFE', severity: 'CRITICAL', zone: ZONES.FOREST, dayStarted: queued.day, daysLeft: 1, wildlifeOutcome: 'PENDING', targetIds: [], defenderIds: [] };
+  queued.pendingTigerHunt = true;
+  const blocked = Engine.dispatch(queued, { type: ACTION_TYPES.TICK }, rng);
+  assert(blocked.activeIncident && blocked.pendingTigerHunt, 'Blocked tiger hunt must remain queued through the tick');
+  assert(blocked.activeIncident.daysLeft >= 1, 'Queued tiger incident must not expire');
+  assert(blocked.forestClosedThroughDay >= blocked.day, 'Forest must stay closed while the hunt vote is deferred');
+  assert.strictEqual(blocked.activeVote.agendaId, 'agenda_new_era_regime', 'Blocked tiger must not replace an active vote');
+  blocked.activeVote = null;
+  blocked.phase = GAME_PHASES.PLAYING;
+  const opened = Engine.dispatch(blocked, { type: ACTION_TYPES.TICK }, rng);
+  assert(opened.activeVote && opened.activeVote.agendaId === 'agenda_tiger_hunt', 'Queued tiger vote must open when the phase clears');
+
+  let fatal = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, Engine.createRng(35002));
+  fatal.day = 35;
+  fatal.resources.weapons = 100;
+  fatal.activeIncident = { id: 'inc_tiger_hunt', title: 'Tiger', category: 'WILDLIFE', severity: 'CRITICAL', zone: ZONES.FOREST, dayStarted: fatal.day, daysLeft: 1, wildlifeOutcome: 'PENDING', targetIds: [], defenderIds: [] };
+  const hunter = fatal.villagers.find(v => v.lifeStage === Types.LIFE_STAGES.ADULT && v.tribe !== Types.TRIBE_TYPES.REBEL_TRIBE);
+  hunter.role = ROLE_TYPES.PEACEKEEPER;
+  hunter.stats.strength = 20;
+  hunter.equipment.tool = 'stone_axe';
+  fatal.pendingTigerHunt = true;
+  fatal.activeIncident = { id: 'inc_tiger_hunt', title: 'Tiger', category: 'WILDLIFE', severity: 'CRITICAL', zone: ZONES.FOREST, dayStarted: fatal.day, daysLeft: 1, wildlifeOutcome: 'PENDING', targetIds: [], defenderIds: [] };
+  fatal = Engine.dispatch(fatal, { type: ACTION_TYPES.TICK }, Engine.createRng(35003));
+  assert(fatal.activeVote && fatal.activeVote.agendaId === 'agenda_tiger_hunt', 'Pending tiger hunt must use its agenda vote');
+  fatal = Engine.dispatch(fatal, { type: ACTION_TYPES.RESOLVE_VOTE, payload: { optionId: 'hunt_together' } }, () => 0);
+  assert(fatal.activeIncident.defenderIds.includes(hunter.id), 'Tiger incident must report selected hunter ids');
+  assert(fatal.logs.some(l => l.type === 'TABOO' && fatal.taboos.includes(Types.TABOO_TYPES.TIGER_FEAR)), 'A fatal hunt must record TIGER_FEAR');
+  assert.strictEqual(fatal.villagers.find(v => v.id === hunter.id).alive, false, 'Tiger fatality must pass through normal death processing');
+  assert.strictEqual(fatal.logs.filter(l => l.type === 'DEATH' && l.message.includes(hunter.name)).length, 1, 'Hunter must have one normal death record');
+  assert.strictEqual(fatal.logs.filter(l => l.type === 'TABOO').length, 1, 'Tiger taboo must not duplicate during death processing');
+  assert(fatal.pendingFuneral && fatal.activeVote && fatal.phase === GAME_PHASES.PAUSED_FUNERAL, 'RESOLVE_VOTE must preserve the funeral vote opened by the tiger fatality');
+  const deathCount = fatal.totalDeaths;
+  fatal = Engine.dispatch(fatal, { type: ACTION_TYPES.RESOLVE_TIGER_HUNT, payload: { mode: 'HUNT_TOGETHER' } }, () => 0);
+  assert.strictEqual(fatal.totalDeaths, deathCount, 'Direct repeated tiger dispatch must not repeat the hunt');
+  console.log('[PASS] 31. wildlife regressions (queued tiger vote, forest hold, actual fatality and one taboo)');
+}
+
+console.log('\nALL 31 ENGINE UNIT TESTS PASSED!');

@@ -31,6 +31,8 @@ RAW_FARM_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_farm_raw.png")
 CLEAN_FARM_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_farm_clean.png")
 ENDING_PALACE_PATH = os.path.join(ROOT, "assets", "ending_palace_art.png")
 ENDING_RAFT_PATH = os.path.join(ROOT, "assets", "ending_raft_art.png")
+TIGER_SOURCE_PATH = os.path.join(ROOT, "assets", "cutscene_tiger_hunt.png")
+TIGER_MAP_PATH = os.path.join(ROOT, "assets", "tiger_map.png")
 CUTSCENE_ASSETS = [
     ("cutscene_disease_eradication", "cutscene_disease_eradication.png"),
     ("ending_collapse_art", "ending_collapse_art.png"),
@@ -186,6 +188,79 @@ def verify_png(path):
     return data, w, h
 
 
+def extract_tiger_map():
+    """Extract the right-facing tiger from its source cutscene using a traced matte."""
+    source = Image.open(TIGER_SOURCE_PATH).convert("RGBA")
+    # Source-space silhouette trace around the tiger. Supersampling keeps the
+    # outline soft while retaining the original painted pixels and details.
+    outline = [
+        (60,186),(64,185),(69,186),(74,190),(81,193),(88,195),(93,194),(97,189),
+        (102,179),(109,169),(117,160),(128,154),(141,149),(156,145),(172,140),
+        (191,138),(210,140),(225,145),(238,151),(250,151),(259,146),(269,142),
+        (276,137),(281,136),(287,140),(292,146),(298,144),(304,138),(310,140),
+        (316,144),(320,150),(322,158),(329,164),(337,169),(344,176),(348,183),
+        (348,190),(344,198),(338,203),(329,205),(322,206),(318,211),(320,218),
+        (328,224),(339,231),(350,238),(360,243),(366,247),(369,252),(368,257),
+        (364,261),(359,264),(354,263),(348,260),(342,257),(337,256),(333,259),
+        (331,264),(327,269),(322,273),(317,275),(313,273),(308,269),(303,263),
+        (298,258),(292,254),(286,251),(280,248),(274,245),(267,241),(260,237),
+        (252,233),(244,228),(236,224),(228,222),(220,222),(213,225),(205,231),
+        (198,238),(191,247),(184,256),(177,265),(169,273),(161,282),(153,290),
+        (145,296),(138,299),(132,296),(127,292),(123,287),(119,285),(114,287),
+        (109,292),(105,295),(101,294),(96,291),(93,287),(93,282),(96,276),(100,269),(104,261),(108,252),
+        (111,243),(113,234),(112,230),(107,224),(99,218),(96,214),(91,212),
+        (83,209),(74,205),(66,201),(60,197),(57,193),(57,190),(58,188)
+    ]
+    scale = 4
+    matte = Image.new("L", (source.width * scale, source.height * scale), 0)
+    from PIL import ImageDraw
+    ImageDraw.Draw(matte).polygon([(x * scale, y * scale) for x, y in outline], fill=255)
+    matte = matte.resize(source.size, Image.Resampling.LANCZOS)
+    source.putalpha(matte)
+
+    # Remove strongly cyan/green jungle pixels that fall inside concave gaps in
+    # the trace; neutral whites, greys and black stripes on the tiger remain.
+    px = source.load()
+    for y in range(source.height):
+        for x in range(source.width):
+            r, g, b, a = px[x, y]
+            if a and ((g - r > 8 and g > b - 5) or (b - r > 12 and b > g + 4)):
+                px[x, y] = (0, 0, 0, 0)
+            elif a == 0:
+                px[x, y] = (0, 0, 0, 0)
+    tiger = source.crop((48, 132, 374, 306))
+    # Drop tiny isolated alpha fragments left by the source illustration.
+    alpha = tiger.load()
+    seen = set()
+    for sy in range(tiger.height):
+        for sx in range(tiger.width):
+            seed = sy * tiger.width + sx
+            if seed in seen or alpha[sx, sy][3] == 0:
+                continue
+            queue = collections.deque([(sx, sy)])
+            seen.add(seed)
+            component = []
+            while queue:
+                x, y = queue.popleft()
+                component.append((x, y))
+                for ny in range(max(0, y - 1), min(tiger.height, y + 2)):
+                    for nx in range(max(0, x - 1), min(tiger.width, x + 2)):
+                        idx = ny * tiger.width + nx
+                        if idx not in seen and alpha[nx, ny][3] > 0:
+                            seen.add(idx)
+                            queue.append((nx, ny))
+            if len(component) < 4:
+                for x, y in component:
+                    alpha[x, y] = (0, 0, 0, 0)
+    for y in range(tiger.height):
+        for x in range(tiger.width):
+            r, g, b, a = alpha[x, y]
+            if a == 0:
+                alpha[x, y] = (0, 0, 0, 0)
+    tiger.save(TIGER_MAP_PATH, "PNG")
+    return verify_png(TIGER_MAP_PATH)
+
+
 def process_sheet(raw_path, clean_path, cols, rows):
     raw = Image.open(raw_path).convert("RGBA")
     rw, rh = raw.size
@@ -219,11 +294,13 @@ def main():
     assert os.path.exists(RAW_SHEET_PATH), f"Missing raw spritesheet: {RAW_SHEET_PATH}"
 
     bg_bytes, bg_w, bg_h = verify_png(BG_PATH)
+    tiger_bytes, tiger_w, tiger_h = extract_tiger_map()
     sh_bytes, sh_w, sh_h, transparent_ratio = process_sheet(RAW_SHEET_PATH, CLEAN_SHEET_PATH, GRID_COLS, GRID_ROWS)
 
     bundle_obj = {
         "island_map_bg": "data:image/png;base64," + base64.b64encode(bg_bytes).decode("ascii"),
         "spritesheet_clean": "data:image/png;base64," + base64.b64encode(sh_bytes).decode("ascii"),
+        "tiger_map": "data:image/png;base64," + base64.b64encode(tiger_bytes).decode("ascii"),
         "meta": {
             "bgWidth": bg_w,
             "bgHeight": bg_h,

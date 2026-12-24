@@ -127,6 +127,7 @@
    * @property {SpeechBubble|null} speechBubble
    * @property {boolean} exiled
    * @property {string} activity
+   * @property {string} [storageTargetId] 제작 중인 저장소 ID
    * @property {string|null} [combatTargetId]
    * @property {number} x
    * @property {number} y
@@ -234,6 +235,20 @@
    * @property {number} dayStarted
    * @property {number} daysLeft
    * @property {string} summary
+   * @property {'PENDING'|'PURSUIT'|'KILLED'|'DRIVEN_OFF'|'ESCAPED'|'SHELTERED'} [wildlifeOutcome]
+   * @property {string[]} [targetIds] 주민 피해 또는 추격 대상
+   * @property {string[]} [defenderIds] 조우에 대응한 주민
+   */
+
+  /**
+   * @typedef {Object} StorageConstruction
+   * @property {string} id
+   * @property {boolean} built
+   * @property {boolean} destroyed
+   * @property {number} hp
+   * @property {number} maxHp
+   * @property {number} [buildProgress] 자재가 한 번 투입된 뒤에만 누적되는 제작 작업량
+   * @property {string} [builtById] 저장소를 완성한 제작가 ID
    */
 
   /**
@@ -257,6 +272,7 @@
    * @property {number} lastIncidentDay
    * @property {Object.<string, number>} incidentCooldowns
    * @property {ActiveIncident|null} activeIncident
+   * @property {StorageConstruction[]} [storages] 완공 전에는 저장 한도를 제공하지 않는 시설 상태
    * @property {number} speed
    * @property {Resources} resources
    * @property {number} campfire
@@ -296,6 +312,8 @@
    * @property {Object.<string, boolean>} [romanceNotifiedPairs]
    * @property {boolean} [pendingNewEraRegime]
    * @property {boolean} [pendingTigerHunt]
+   * @property {number} [lastTigerEncounterDay] 호랑이를 발견한 날, 미발견은 0
+   * @property {number} [forestClosedThroughDay] 숲 작업을 중단하는 마지막 날, 중단하지 않을 때는 0
    * @property {Object} [rebelTribe]
    * @property {{foodWaste:number, pestLevel:number, waterPurity:number}} [hygiene]
    * @property {number} [foodFreshness]

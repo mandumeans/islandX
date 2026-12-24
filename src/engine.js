@@ -850,9 +850,10 @@
           y: f.y,
           spriteKey: f.spriteKey,
           maxHp: f.maxHp,
-          hp: f.maxHp,
+          hp: 0,
           unlockCondition: f.unlockCondition,
-          built: f.unlockCondition === 'INITIAL',
+          built: false,
+          buildProgress: 0,
           destroyed: false,
           lastDamagedDay: -99,
           capacities: Object.assign({}, f.capacities)
@@ -893,6 +894,8 @@
       pendingFuneral: null,
       pendingNewEraRegime: false,
       pendingTigerHunt: false,
+      lastTigerEncounterDay: 0,
+      forestClosedThroughDay: 0,
       rebelTribe: {
         founded: false,
         dayFounded: 0,
@@ -1355,6 +1358,7 @@
     var woodSurplus = state.resources.wood >= (civicCfg.woodSurplusThreshold || 90);
     var needWater = state.resources.water < colonyAlive.length * 4 || (roleCounts[ROLE_TYPES.WATER_BEARER] || 0) < 2;
     var needFood = state.resources.food < colonyAlive.length * 4 || (roleCounts[ROLE_TYPES.FORAGER] || 0) < 2;
+    var needCrafter = Array.isArray(state.storages) && state.storages.some(function (storage) { return !storage.built && storage.unlockCondition === 'INITIAL'; });
 
     for (var j = 0; j < colonyAlive.length; j++) {
       var v = colonyAlive[j];
@@ -1386,6 +1390,7 @@
         }
         if (rId === ROLE_TYPES.WOODCUTTER && state.resources.wood < 22) score += 7;
         if (rId === ROLE_TYPES.BUILDER && state.resources.wood >= 20) score += 4;
+        if (rId === ROLE_TYPES.CRAFTER && needCrafter && roleCounts[ROLE_TYPES.CRAFTER] === 0) score += 18;
         var pStat = Spec.roles[rId].primaryStat;
         if (pStat && typeof v.stats[pStat] === 'number') score += v.stats[pStat] * (isCivicMinded ? 0.2 : 0.4);
         score -= (roleCounts[rId] || 0) * 2.8;
@@ -1487,14 +1492,17 @@
     var floor = (sCfg.emergencyFloor && typeof sCfg.emergencyFloor[rk] === 'number') ? sCfg.emergencyFloor[rk] : 10;
     if (!state || !Array.isArray(state.storages)) return 9999;
     var sum = 0;
+    var hadFacility = false;
     for (var i = 0; i < state.storages.length; i++) {
       var st = state.storages[i];
-      if (!st || !st.built || st.destroyed || st.hp <= 0) continue;
+      if (!st || !st.built) continue;
       var baseCap = (st.capacities && st.capacities[rk]) || 0;
       if (baseCap > 0) {
-        sum += Math.round(baseCap * Math.max(0, st.hp) / Math.max(1, st.maxHp));
+        hadFacility = true;
+        if (!st.destroyed && st.hp > 0) sum += Math.round(baseCap * st.hp / Math.max(1, st.maxHp));
       }
     }
+    if (!hadFacility && sCfg.looseCapacity) floor = Math.max(floor, sCfg.looseCapacity[rk] || 0);
     return Math.max(floor, sum);
   }
 
@@ -1532,34 +1540,39 @@
     return nextVal - cur;
   }
 
-  function syncStorageUnlocks(state) {
-    if (!state || !Array.isArray(state.storages)) return;
-    var hasPlaza = state.unlockedZones.indexOf(ZONES.PLAZA) !== -1;
-    var hasHighland = state.unlockedZones.indexOf(ZONES.HIGHLAND) !== -1;
-    var maxStage = Math.max((state.tech && state.tech.RAFT && state.tech.RAFT.stage) || 0, (state.tech && state.tech.PALACE && state.tech.PALACE.stage) || 0);
-    var builtPlaza = false;
-    var builtVault = false;
-    for (var i = 0; i < state.storages.length; i++) {
-      var st = state.storages[i];
-      if (st.built) continue;
-      if (st.unlockCondition === 'ZONE_PLAZA' && hasPlaza) {
-        st.built = true;
-        st.hp = st.maxHp;
-        st.destroyed = false;
-        builtPlaza = true;
-      } else if (st.unlockCondition === 'ZONE_HIGHLAND_STAGE2' && hasHighland && maxStage >= 2) {
-        st.built = true;
-        st.hp = st.maxHp;
-        st.destroyed = false;
-        builtVault = true;
-      }
+  function isStorageRecipeAvailable(state, storage) {
+    return state.unlockedZones.indexOf(storage.zone) !== -1
+      && (storage.unlockCondition !== 'ZONE_HIGHLAND_STAGE2' || Math.max(state.tech.RAFT.stage, state.tech.PALACE.stage) >= 2);
+  }
+
+  function workOnStorage(state, worker, work) {
+    if (!Spec.storageSystem || !Array.isArray(state.storages) || work <= 0) return false;
+    var definition;
+    var project = state.storages.find(function (st) {
+      if (st.built || !isStorageRecipeAvailable(state, st)) return false;
+      definition = Spec.storageSystem.facilities.find(function (f) { return f.id === st.id; });
+      return definition && definition.recipe && (st.buildProgress > 0 || canAffordRecipeFromPool(state, definition.recipe));
+    });
+    if (!project) return false;
+
+    var recipe = definition.recipe;
+    if (!(project.buildProgress > 0)) {
+      Object.entries(recipe.inputs).forEach(function (input) {
+        state.resources[input[0]] -= input[1];
+      });
+      addLog(state, 'STORAGE', '🔨 ' + josa(worker.name, '이/가') + ' ' + josa(project.name, '을/를') + ' 만들기 시작했습니다.', project.zone);
     }
-    if (builtPlaza) {
-      addLog(state, 'STORAGE', '🏗 광장 확장과 함께 신규 저장소(식량·약초고, 석조 우물, 중앙 물자창고)가 완공되었습니다!', ZONES.PLAZA);
+    project.buildProgress = Math.min(recipe.work, (project.buildProgress || 0) + work);
+    worker.activity = 'CRAFT_STORAGE';
+    worker.storageTargetId = project.id;
+    worker.zone = project.zone;
+    if (project.buildProgress === recipe.work) {
+      project.built = true;
+      project.hp = project.maxHp;
+      project.builtById = worker.id;
+      addLog(state, 'STORAGE', '📦 ' + josa(worker.name, '이/가') + ' ' + josa(project.name, '을/를') + ' 완성했습니다.', project.zone);
     }
-    if (builtVault) {
-      addLog(state, 'STORAGE', '🏰 고지대 석재 금고가 완공되어 저장 한도가 대폭 확장되었습니다!', ZONES.HIGHLAND);
-    }
+    return true;
   }
 
   function getMostDamagedStorage(state) {
@@ -1991,19 +2004,11 @@
 
   function getCraftedVaultCapacity(state) {
     var vCfg = (Spec.crafting && Spec.crafting.vaultCapacity) || { initial: 16, plazaBonus: 20, highlandBonus: 20 };
-    var cap = vCfg.initial || 16;
-    if (state && Array.isArray(state.unlockedZones) && state.unlockedZones.indexOf(ZONES.PLAZA) !== -1) {
-      cap += vCfg.plazaBonus || 20;
-    }
-    if (state && Array.isArray(state.storages) && state.storages.some(function (st) { return st.id === 'highland_vault' && st.built; })) {
-      cap += vCfg.highlandBonus || 20;
-    }
-    if (state && Array.isArray(state.storages)
-      && state.unlockedZones.indexOf(ZONES.PLAZA) === -1
-      && state.storages.some(function (st) { return st.id === 'coast_stockpile' && st.destroyed; })) {
-      cap = Math.max(10, cap - 6);
-    }
-    return cap;
+    if (!state || !Array.isArray(state.storages)) return vCfg.initial;
+    var slots = { coast_stockpile: vCfg.initial, plaza_stockpile: vCfg.plazaBonus, highland_vault: vCfg.highlandBonus };
+    return state.storages.reduce(function (cap, st) {
+      return cap + (st.built && !st.destroyed ? (slots[st.id] || 0) : 0);
+    }, 0);
   }
 
   function getCraftedVaultCount(state) {
@@ -3329,12 +3334,22 @@
 
   function resolveTigerHuntOutcome(state, mode, rng) {
     var cfg = Spec.vNext.tigerRaid;
-    var alive = getAliveVillagers(state).filter(function (v) { return v.tribe !== TRIBE_TYPES.REBEL_TRIBE && v.lifeStage !== LIFE_STAGES.CHILD && !v.isFeral; });
+    state.lastTigerEncounterDay = typeof state.lastTigerEncounterDay === 'number' ? state.lastTigerEncounterDay : 0;
+    if (state.lastTigerEncounterDay > 0 && (!state.endlessMode || state.day - state.lastTigerEncounterDay < cfg.endlessCooldownDays)) return false;
+    var alive = getAliveVillagers(state).filter(function (v) { return v.tribe !== TRIBE_TYPES.REBEL_TRIBE && v.lifeStage !== LIFE_STAGES.CHILD && !v.isFeral && !v.isQuarantined && !v.exiled; });
     state.pendingTigerHunt = false;
+    state.lastTigerEncounterDay = state.day;
+    state.forestClosedThroughDay = typeof state.forestClosedThroughDay === 'number' ? state.forestClosedThroughDay : 0;
+    if (state.activeIncident && state.activeIncident.id === cfg.id) {
+      state.activeIncident.targetIds = [];
+      state.activeIncident.defenderIds = [];
+      state.activeIncident.wildlifeOutcome = mode === 'HIDE' ? 'SHELTERED' : 'PENDING';
+    }
     if (state.ecosystem) {
       state.ecosystem.predators = clamp(state.ecosystem.predators - (mode === 'HUNT_TOGETHER' ? 14 : 4), 0, 100);
     }
     if (mode === 'HIDE') {
+      state.forestClosedThroughDay = Math.max(state.forestClosedThroughDay, state.day + (cfg.forestClosureDays || 1));
       var foodLoss = Math.min(state.resources.food, 8);
       state.resources.food = Math.max(0, state.resources.food - foodLoss);
       for (var hi = 0; hi < alive.length; hi++) {
@@ -3342,11 +3357,23 @@
         alive[hi].ideology = clamp((alive[hi].ideology || 0) - 4, -100, 100);
       }
       addLog(state, 'TIGER_HUNT', '🏕 호랑이 습격을 피해 거점에 은신했습니다. (식량 -' + foodLoss + ')', state.mainCampZone);
-      return;
+      return true;
     }
 
-    var fighters = alive.filter(function (v) { return v.role === ROLE_TYPES.PEACEKEEPER || hasTrait(v, 'BRAWLER') || hasTrait(v, 'HERCULEAN') || v.stats.strength >= 11; });
-    if (fighters.length === 0) fighters = alive.slice(0, Math.min(4, alive.length));
+    var fighters = alive.filter(function (v) {
+      var equipped = v.equipment && (v.equipment.weapon || v.equipment.tool);
+      return v.lifeStage === LIFE_STAGES.ADULT && v.health >= (cfg.minHunterHealth || 50)
+        && (v.role === ROLE_TYPES.PEACEKEEPER || equipped);
+    });
+    fighters.sort(function (a, b) { return (b.role === ROLE_TYPES.PEACEKEEPER ? 1 : 0) - (a.role === ROLE_TYPES.PEACEKEEPER ? 1 : 0) || computeCombatPower(b) - computeCombatPower(a); });
+    fighters = fighters.slice(0, cfg.maxHunters || 4);
+    if (fighters.length === 0) {
+      state.forestClosedThroughDay = Math.max(state.forestClosedThroughDay, state.day + (cfg.forestClosureDays || 1));
+      if (state.activeIncident && state.activeIncident.id === cfg.id) state.activeIncident.wildlifeOutcome = 'ESCAPED';
+      addLog(state, 'TIGER_HUNT', '호랑이를 마주한 주민이 없어 숲을 닫았습니다.', ZONES.FOREST);
+      return false;
+    }
+    if (state.activeIncident && state.activeIncident.id === cfg.id) state.activeIncident.defenderIds = fighters.map(function (v) { return v.id; });
     var power = state.resources.weapons * 10;
     for (var fi = 0; fi < fighters.length; fi++) {
       fighters[fi].zone = ZONES.FOREST;
@@ -3354,6 +3381,7 @@
       power += computeCombatPower(fighters[fi]) * (fighters[fi].role === ROLE_TYPES.PEACEKEEPER ? 1.45 : 1.0);
     }
     var tigerWon = power >= cfg.combatCheck;
+    if (state.activeIncident && state.activeIncident.id === cfg.id) state.activeIncident.wildlifeOutcome = tigerWon ? 'KILLED' : 'ESCAPED';
     var anyDeath = false;
     for (var tp = 0; tp < fighters.length; tp++) {
       var fv = fighters[tp];
@@ -3366,8 +3394,8 @@
         addLog(state, 'TIGER_HUNT', '🩹 ' + fv.name + '이(가) 호랑이 발톱 흉터를 입었습니다.', ZONES.FOREST);
       }
       if (rng() < cfg.deathChance * (tigerWon ? 0.45 : 0.9)) {
-        fv.health = -fv.stats.willpower - 1;
         fv.lastDamageCause = '호랑이 사냥 희생';
+        killVillager(state, fv, fv.lastDamageCause, rng);
         anyDeath = true;
       } else if (fv.health < 90 && rng() < 0.35) {
         infectVillager(state, fv, '호랑이 발톱 상처', DISEASE_TYPES.WOUND_INFECTION);
@@ -3629,6 +3657,30 @@
     return names;
   }
 
+  function assignRebelChildren(state, rng) {
+    var cfg = Spec.vNext4 && Spec.vNext4.rebelTribe;
+    if (!cfg || !cfg.childrenFollowRebelParents) return;
+    var founded = state.rebelTribe && state.rebelTribe.founded;
+    getAliveVillagers(state).forEach(function (child) {
+      if (child.lifeStage !== LIFE_STAGES.CHILD) return;
+      var parents = [getVillagerById(state, child.parentAId), getVillagerById(state, child.parentBId)];
+      var rebelParent = parents.some(function (parent) {
+        return parent && (parent.tribe === TRIBE_TYPES.REBEL_TRIBE || parent.faction === FACTION_TYPES.RESISTANCE);
+      });
+      if (!rebelParent) return;
+      child.faction = FACTION_TYPES.RESISTANCE;
+      child.rebellionStage = REBELLION_STAGES.NONE;
+      if (founded && child.tribe !== TRIBE_TYPES.REBEL_TRIBE) {
+        child.tribe = TRIBE_TYPES.REBEL_TRIBE;
+        child.zone = ZONES.HIDEOUT;
+        child.rebelJoinedDay = state.day;
+        var pos = scatterInZone(rng, ZONES.HIDEOUT);
+        child.x = pos.x;
+        child.y = pos.y;
+      }
+    });
+  }
+
   function absorbRadicalizedRebelsIntoTribe(state, rng) {
     var rt = state.rebelTribe;
     if (!rt || !rt.founded) return;
@@ -3807,6 +3859,7 @@
       }
     }
 
+    assignRebelChildren(state, rng);
     if (!rt.founded) return;
 
     // 이미 창설된 독립 부족이 있으면 이후 과격화된 성인 반란군도 즉시 합류
@@ -3831,6 +3884,10 @@
     // 독립 부족원 개인별 자율 노동(채집·식수·벌목·무기 제작·건축·휴식) + 불만 누적
     for (var tm = 0; tm < tribeMembers.length; tm++) {
       var m = tribeMembers[tm];
+      if (m.lifeStage === LIFE_STAGES.CHILD) {
+        m.activity = 'REST';
+        continue;
+      }
       if (!state.civilWar.active) {
         if (m.zone !== ZONES.HIDEOUT) {
           m.zone = ZONES.HIDEOUT;
@@ -4187,10 +4244,94 @@
     addLog(state, 'INCIDENT', '🐗 배회하던 ' + inc.title + '이(가) ' + victim.name + '을(를) 추격해 부상을 입혔습니다!', inc.zone);
   }
 
+  function resolveBoarEncounter(state, rng, pursuit) {
+    var inc = state.activeIncident;
+    if (!inc || inc.id !== 'inc_wild_boar_raid') return;
+    inc.isBeastRaid = true;
+    inc.targetIds = Array.isArray(inc.targetIds) ? inc.targetIds : [];
+    inc.defenderIds = Array.isArray(inc.defenderIds) ? inc.defenderIds : [];
+    inc.wildlifeOutcome = pursuit ? 'PURSUIT' : 'PENDING';
+    inc.repelled = false;
+    var adults = getAliveVillagers(state).filter(function (v) {
+      return v.lifeStage === LIFE_STAGES.ADULT && !v.isFeral && !v.isQuarantined
+        && v.tribe !== TRIBE_TYPES.REBEL_TRIBE && v.faction !== FACTION_TYPES.RESISTANCE;
+    });
+    if (pursuit) {
+      inc.zone = state.mainCampZone;
+      var campDefenders = adults.filter(function (v) { return v.role === ROLE_TYPES.PEACEKEEPER || hasTrait(v, 'BRAWLER') || hasTrait(v, 'HERCULEAN') || v.stats.strength >= 13; });
+      campDefenders.sort(function (a, b) { return (b.role === ROLE_TYPES.PEACEKEEPER ? 1 : 0) - (a.role === ROLE_TYPES.PEACEKEEPER ? 1 : 0) || computeCombatPower(b) - computeCombatPower(a); });
+      var campDefender = campDefenders[0] || null;
+      inc.defenderIds = campDefender ? [campDefender.id] : [];
+      var armedCampWin = campDefender && state.resources.weapons > 0 && computeCombatPower(campDefender) + state.resources.weapons * 10 >= (inc.combatCheck || 42);
+      var unarmedCampWin = campDefender && computeCombatPower(campDefender) >= (inc.combatCheck || 42);
+      if (armedCampWin) {
+        inc.wildlifeOutcome = 'KILLED'; inc.repelled = true; inc.targetIds = [];
+        addResource(state, 'food', 22); addResource(state, 'hide', 5);
+        inc.summary = josa(campDefender.name, '이/가') + ' 캠프를 지키며 멧돼지를 잡았습니다.';
+      } else if (unarmedCampWin) {
+        inc.wildlifeOutcome = 'DRIVEN_OFF'; inc.repelled = true; inc.targetIds = [];
+        inc.summary = josa(campDefender.name, '이/가') + ' 멧돼지를 캠프에서 몰아냈습니다.';
+      } else {
+        inc.wildlifeOutcome = 'ESCAPED';
+        var campTargets = adults.filter(function (v) { return v.zone === state.mainCampZone; });
+        var campVictim = campTargets.length ? pickOne(rng, campTargets) : (adults[0] || null);
+        inc.targetIds = campVictim ? [campVictim.id] : [];
+        if (campVictim) { campVictim.health -= Math.round((inc.failDamage || 22) * 0.6); campVictim.lastDamageCause = inc.title + ' 캠프 추격'; applyStressDelta(campVictim, 6, 1); }
+        state.resources.food = Math.max(0, state.resources.food - 4);
+        inc.summary = campVictim ? josa(campVictim.name, '이/가') + ' 캠프에서 멧돼지에게 다쳤습니다.' : '멧돼지가 캠프를 휘젓고 숲으로 달아났습니다.';
+      }
+      addLog(state, 'WILDLIFE', inc.summary, inc.zone);
+      inc.daysLeft = 0;
+      state.incidentCooldowns[inc.id] = state.day + (Spec.vNext.boarScaling.minGapDays || 14);
+      return;
+    }
+    var workerPool = adults.filter(function (v) { return v.zone === ZONES.FOREST && (v.activity === 'CHOP_WOOD' || v.activity === 'FORAGE_FOOD'); });
+    if (workerPool.length === 0) { state.activeIncident = null; return; }
+    var sheriffs = adults.filter(function (v) { return v.role === ROLE_TYPES.PEACEKEEPER; });
+    var actor = sheriffs[0] || workerPool[0];
+    inc.defenderIds = [actor.id];
+    if (state.resources.weapons > 0 && computeCombatPower(actor) + state.resources.weapons * 10 >= (inc.combatCheck || 42)) {
+      inc.wildlifeOutcome = 'KILLED'; inc.repelled = true; inc.targetIds = [actor.id];
+      addResource(state, 'food', 22); addResource(state, 'hide', 5);
+      inc.daysLeft = 0;
+      state.incidentCooldowns[inc.id] = state.day + (Spec.vNext.boarScaling.minGapDays || 14);
+      inc.summary = josa(actor.name, '이/가') + ' 멧돼지를 잡았습니다.';
+      addLog(state, 'WILDLIFE', inc.summary, inc.zone);
+      return;
+    }
+    if (computeCombatPower(actor) >= (inc.combatCheck || 42)) {
+      inc.wildlifeOutcome = 'DRIVEN_OFF'; inc.repelled = true; inc.targetIds = [actor.id]; inc.daysLeft = 0;
+      state.incidentCooldowns[inc.id] = state.day + (Spec.vNext.boarScaling.minGapDays || 14);
+      inc.summary = josa(actor.name, '이/가') + ' 멧돼지를 쫓아냈습니다.';
+      addLog(state, 'WILDLIFE', inc.summary, inc.zone);
+      return;
+    }
+    inc.wildlifeOutcome = 'PURSUIT';
+    var targets = workerPool.filter(function (v) { return v.id !== actor.id; });
+    var victim = targets.length ? pickOne(rng, targets) : actor;
+    inc.targetIds = victim ? [victim.id] : [];
+    if (victim) { victim.health -= inc.failDamage || 22; victim.lastDamageCause = inc.title; applyStressDelta(victim, 7, 1); }
+    state.forestClosedThroughDay = state.day + (Spec.vNext.boarScaling.forestClosureDays || 1);
+    inc.daysLeft = 2;
+    inc.summary = victim ? josa(victim.name, '이/가') + ' 멧돼지에게 다쳤습니다.' : inc.title;
+    addLog(state, 'WILDLIFE', inc.summary, inc.zone || state.mainCampZone);
+  }
+
   function resolveIncident(state, rng) {
     if (state.activeIncident) {
+      if (state.activeIncident.id === 'inc_tiger_hunt' && state.pendingTigerHunt) {
+        state.activeIncident.daysLeft = Math.max(1, state.activeIncident.daysLeft || 1);
+        state.forestClosedThroughDay = Math.max(state.forestClosedThroughDay || 0, state.day + (Spec.vNext.tigerRaid.forestClosureDays || 1));
+        if (!state.activeVote && state.phase === GAME_PHASES.PLAYING && AGENDA_MAP.agenda_tiger_hunt) openVoteForAgenda(state, AGENDA_MAP.agenda_tiger_hunt, false);
+      }
       if (state.activeIncident.id === 'inc_typhoon' && state.activeIncident.dayStarted < state.day) {
         resolveTyphoonDestruction(state, rng, true);
+      } else if (state.activeIncident.id === 'inc_wild_boar_raid' && state.activeIncident.dayStarted < state.day) {
+        if (state.activeIncident.wildlifeOutcome === 'ESCAPED' || state.activeIncident.wildlifeOutcome === 'KILLED' || state.activeIncident.wildlifeOutcome === 'DRIVEN_OFF') state.activeIncident = null;
+        else resolveBoarEncounter(state, rng, true);
+      } else if (state.activeIncident.id === 'inc_tiger_hunt' && !state.pendingTigerHunt && state.activeIncident.dayStarted < state.day
+        && state.activeIncident.wildlifeOutcome && state.activeIncident.wildlifeOutcome !== 'PENDING') {
+        state.activeIncident = null;
       } else if (state.activeIncident.isBeastRaid && !state.activeIncident.repelled && state.activeIncident.dayStarted < state.day) {
         resolveOngoingBeastProwl(state, rng);
       }
@@ -4230,7 +4371,17 @@
         var popRatio = alive.length / INVARIANTS.MAX_POPULATION;
         if (alive.length >= INVARIANTS.MAX_POPULATION || (popRatio >= ((Spec.vNext4 && Spec.vNext4.ecosystem.castawayDynamicMaxPopRatio) || 0.72) && rng() > ecoCap * 0.35)) continue;
       }
-      if (inc.id === 'inc_tiger_hunt' && (state.day < Spec.vNext.tigerRaid.minDay || (alive.length < Spec.vNext.tigerRaid.populationThreshold && state.tech.RAFT.workProgress + state.tech.PALACE.workProgress < Spec.vNext.tigerRaid.settlementThreshold))) continue;
+      if (inc.id === 'inc_wild_boar_raid') {
+        var forestWorker = alive.some(function (v) { return v.alive && v.lifeStage === LIFE_STAGES.ADULT && !v.isFeral && !v.isQuarantined && v.tribe !== TRIBE_TYPES.REBEL_TRIBE && v.faction !== FACTION_TYPES.RESISTANCE && v.zone === ZONES.FOREST && (v.activity === 'CHOP_WOOD' || v.activity === 'FORAGE_FOOD' || v.activity === 'PATROL'); });
+        if (!forestWorker || (state.forestClosedThroughDay || 0) >= state.day) continue;
+      }
+      if (inc.id === 'inc_tiger_hunt') {
+        var lastTigerDay = typeof state.lastTigerEncounterDay === 'number' ? state.lastTigerEncounterDay : 0;
+        var tigerGap = state.endlessMode ? Spec.vNext.tigerRaid.endlessCooldownDays : Infinity;
+        var completedTigerTech = Math.max((state.tech.RAFT && state.tech.RAFT.stage) || 0, (state.tech.PALACE && state.tech.PALACE.stage) || 0);
+        if (state.day < Spec.vNext.tigerRaid.minDay || lastTigerDay > 0 && state.day - lastTigerDay < tigerGap
+          || (alive.length < Spec.vNext.tigerRaid.populationThreshold && completedTigerTech < Spec.vNext.tigerRaid.techStageThreshold)) continue;
+      }
       candidates.push(inc);
     }
     if (candidates.length === 0) return;
@@ -4285,18 +4436,22 @@
     var eff = Object.assign({}, picked.effects || {});
     if (picked.id === 'inc_tiger_hunt') {
       state.pendingTigerHunt = true;
+      state.activeIncident.wildlifeOutcome = 'PENDING';
+      state.activeIncident.targetIds = [];
+      state.activeIncident.defenderIds = [];
       if (!state.activeVote && AGENDA_MAP.agenda_tiger_hunt && state.phase === GAME_PHASES.PLAYING) {
         addLog(state, 'TIGER_HUNT', '🐅 거대한 호랑이가 나타났습니다! 전원 사냥 vs 은신 긴급 투표!', state.activeIncident.zone);
         openVoteForAgenda(state, AGENDA_MAP.agenda_tiger_hunt, false);
         return;
       }
-      resolveTigerHuntOutcome(state, 'HUNT_TOGETHER', rng);
       return;
     }
     if (picked.id === 'inc_wild_boar_raid') {
-      var scale = 1 + Math.max(0, alive.length - 8) * Spec.vNext.boarScaling.populationFactorPerVillager;
-      eff.combatCheck = Math.round(eff.combatCheck * scale);
-      eff.failDamage = Math.round(eff.failDamage * scale);
+      var boarScale = 1 + Math.max(0, alive.length - 8) * Spec.vNext.boarScaling.populationFactorPerVillager;
+      state.activeIncident.combatCheck = Math.round((eff.combatCheck || 42) * boarScale);
+      state.activeIncident.failDamage = Math.round((eff.failDamage || 22) * boarScale);
+      resolveBoarEncounter(state, rng, false);
+      return;
     }
     var dmgTargets = [];
     var mitigation = 1.0;
@@ -4442,24 +4597,6 @@
       if (beastRaid && !state.activeIncident.repelled) {
         state.activeIncident.daysLeft = Math.max(2, state.activeIncident.daysLeft || 1);
         state.activeIncident.zone = state.mainCampZone;
-      }
-      if (picked.id === 'inc_tiger_hunt') {
-        var tigerWon = state.activeIncident.summary.indexOf('격퇴') !== -1 || state.activeIncident.summary.indexOf('때려잡') !== -1;
-        var participants = alive.filter(function (v) { return v.activity === 'FIGHT' && v.zone === state.activeIncident.zone; });
-        if (participants.length === 0) participants = dmgTargets;
-        for (var tp = 0; tp < participants.length; tp++) {
-          if (rng() < Spec.vNext.tigerRaid.permanentInjuryChance && participants[tp].sideEffects.indexOf('TIGER_SCAR') === -1) participants[tp].sideEffects = participants[tp].sideEffects.concat(['TIGER_SCAR']);
-          if (rng() < Spec.vNext.tigerRaid.deathChance * (picked.severity === 'CRITICAL' ? 1 : 0.5)) participants[tp].health = -participants[tp].stats.willpower - 1;
-          else if (participants[tp].health < 100 && rng() < 0.4) infectVillager(state, participants[tp], picked.title + ' 상처', DISEASE_TYPES.WOUND_INFECTION);
-          if (tigerWon) { participants[tp].faith = clamp(participants[tp].faith + 4, 0, 100); participants[tp].ideology = clamp(participants[tp].ideology + 3, -100, 100); }
-          else { applyStressDelta(participants[tp], 8, 1); participants[tp].ideology = clamp(participants[tp].ideology - 5, -100, 100); }
-        }
-        if (tigerWon) {
-          addResource(state, 'food', Spec.vNext.tigerRaid.winFood);
-          addResource(state, 'hide', Spec.vNext.tigerRaid.winHide);
-          state.prestige = (state.prestige || 0) + Spec.vNext.tigerRaid.winPrestige;
-        }
-        addLog(state, 'TIGER_HUNT', '🐅 호랑이 사냥이 끝났습니다. 섬의 기억이 갈렸습니다.', state.activeIncident.zone);
       }
     } else if (eff.infectCount) {
       var healMult = 1.0;
@@ -5126,6 +5263,7 @@
 
     // 이미 독립 부족이 창설된 경우 과격화된 반란군은 즉시 독립 부족으로 이동
     absorbRadicalizedRebelsIntoTribe(state, rng);
+    assignRebelChildren(state, rng);
 
     // 성인 생존자 전원이 레지스탕스/독립 부족이면 혁명 엔딩 (유혈 내전 전멸은 기존 파멸 엔딩 유지)
     var livingAdults = alive.filter(function (v) { return v.lifeStage !== LIFE_STAGES.CHILD; });
@@ -5139,7 +5277,7 @@
     }
 
     var fighters = alive.filter(function (v) {
-      return v.tribe === TRIBE_TYPES.REBEL_TRIBE || isRadicalizedRebel(state, v);
+      return v.lifeStage !== LIFE_STAGES.CHILD && (v.tribe === TRIBE_TYPES.REBEL_TRIBE || isRadicalizedRebel(state, v));
     });
     var rebelPeace = state.rebelTribe && state.rebelTribe.founded && (state.rebelTribe.diplomacy === DIPLOMACY_STATES.TRUCE || state.rebelTribe.diplomacy === DIPLOMACY_STATES.TRADE);
     // 단독 개인으로는 싸움을 걸지 않으며(fighters.length >= 2), 과격화/독립 집단만 전면전 가능
@@ -5381,7 +5519,7 @@
       state.weatherDaysLeft -= 1;
       if (state.weatherDaysLeft === 0) state.activeWeather = WEATHER_TYPES.CLEAR;
     }
-    if (state.activeIncident && state.activeIncident.daysLeft > 0) {
+    if (state.activeIncident && state.activeIncident.daysLeft > 0 && !(state.activeIncident.id === 'inc_tiger_hunt' && state.pendingTigerHunt)) {
       state.activeIncident.daysLeft -= 1;
       if (state.activeIncident.daysLeft === 0) state.activeIncident = null;
     }
@@ -5390,7 +5528,6 @@
     var regimeSpec = Spec.regimes[state.regime];
 
     checkAndAdvanceCivStage(state);
-    syncStorageUnlocks(state);
     autoAssignRoles(state, rng);
 
     if (state.regime === REGIME_TYPES.REPUBLIC && state.day >= state.nextElectionDay) {
@@ -5421,6 +5558,7 @@
     var daysPerYear = Spec.lifecycle.daysPerYear || 3;
     var isYearTick = state.day % daysPerYear === 0;
 
+    var earlyCold = Spec.earlyAdaptation || {};
     // 1) 소비·노화·한기·인간성 단계 (전원 동일 시점의 아침 비축량 기준 판정)
     for (var i = 0; i < alive.length; i++) {
       var v = alive[i];
@@ -5476,20 +5614,25 @@
       }
 
       if (state.campfire < Spec.survival.campfireColdThreshold) {
-        var earlyUnlitGrace = state.earlyMilestones && !state.earlyMilestones.fireLit && state.day <= ((Spec.earlyAdaptation && Spec.earlyAdaptation.unlitEarlyColdDays) || 4);
-        var coldDmg = earlyUnlitGrace ? 1 : Spec.survival.campfireColdHealthLoss;
-        var coldStr = earlyUnlitGrace ? 3 : Spec.survival.campfireColdStress;
+        var earlyUnlitGrace = state.earlyMilestones && !state.earlyMilestones.fireLit && state.day <= (earlyCold.unlitEarlyColdDays || 4);
+        var coldDmg = earlyUnlitGrace ? (earlyCold.unlitEarlyColdHealthLoss ?? 2) : Spec.survival.campfireColdHealthLoss;
+        var coldStr = earlyUnlitGrace ? (earlyCold.unlitEarlyColdStress ?? 4) : Spec.survival.campfireColdStress;
         v.health -= coldDmg * getTraitMult(v, 'healthLossMult', 1.0);
         v.lastDamageCause = earlyUnlitGrace ? '밤바다 한기(불 없음)' : '저체온(모닥불 꺼짐)';
         applyStressDelta(v, coldStr, 1.0);
         v.lastGrievance = earlyUnlitGrace ? '불 없는 밤의 추위' : '모닥불 한기';
       }
       if (v.id !== state.leaderId && regimeSpec.dailyNonLeaderStress > 0) {
-        applyStressDelta(v, regimeSpec.dailyNonLeaderStress * getConflictIntensity(state), 1.0);
+        var autocracyCalmCfg = (Spec.vNext4 && Spec.vNext4.charismaIsolation) || {};
+        var leaderCharisma = state.regime === REGIME_TYPES.AUTOCRACY ? getRegimeCharisma(state) : 0;
+        var charismaStressRelief = state.regime === REGIME_TYPES.AUTOCRACY
+          ? clamp(Math.max(0, leaderCharisma - (autocracyCalmCfg.baseCharisma || 8)) * (autocracyCalmCfg.dailyStressReductionPerCharisma || 0), 0, autocracyCalmCfg.maxDailyStressReduction || 0)
+          : 0;
+        applyStressDelta(v, regimeSpec.dailyNonLeaderStress * (1 - charismaStressRelief) * getConflictIntensity(state), 1.0);
         if (v.stress >= 45) v.lastGrievance = state.regime === REGIME_TYPES.AUTOCRACY ? '독재 체제 반발' : '의회 불신·체제 불만';
         if (v.isCastaway && state.regime === REGIME_TYPES.AUTOCRACY && v.tribe !== TRIBE_TYPES.REBEL_TRIBE) {
           var acCfg = (Spec.vNext4 && Spec.vNext4.castawaySystem) || {};
-          applyStressDelta(v, acCfg.autocracyDailyStress || 2.5, 1.0);
+          applyStressDelta(v, (acCfg.autocracyDailyStress || 2.5) * (1 - charismaStressRelief), 1.0);
           v.faith = clamp(v.faith - (acCfg.autocracyDailyFaithLoss || 1.5), 0, 100);
           v.lastGrievance = '독재 체제 반감(표류자)';
         }
@@ -5552,6 +5695,13 @@
       }
 
       var dir = wv.workDirective || WORK_DIRECTIVES.AUTO;
+      var forestClosed = (state.forestClosedThroughDay || 0) >= state.day;
+      if (forestClosed && (wv.zone === ZONES.FOREST || wv.role === ROLE_TYPES.WOODCUTTER || dir === WORK_DIRECTIVES.SURVIVE || dir === WORK_DIRECTIVES.FORAGE)) {
+        wv.zone = state.mainCampZone;
+        wv.activity = 'REST';
+        wv.fatigue = clamp(wv.fatigue - 8, 0, 100);
+        continue;
+      }
       var effectiveMode = 'ROLE';
       var isAutonomousOverride = false;
 
@@ -5664,6 +5814,13 @@
         wv.zone = resolveZoneForRole(state, wv.role);
       }
 
+      if ((state.forestClosedThroughDay || 0) >= state.day && wv.zone === ZONES.FOREST) {
+        wv.zone = state.mainCampZone;
+        wv.activity = 'REST';
+        wv.fatigue = clamp(wv.fatigue - 8, 0, 100);
+        continue;
+      }
+
       var roleSpec = Spec.roles[effectiveRole];
       var workMult = regimeSpec.workSpeedMult
         * weather.outdoorWorkMult
@@ -5673,6 +5830,15 @@
         * (wv.rebellionStage !== REBELLION_STAGES.NONE ? Spec.rebellion.sabotageWorkMult : 1.0)
         * (wv.fatigue >= Spec.survival.fatigueExhaustionThreshold ? Spec.survival.exhaustionWorkMult : 1.0)
         * outputMult;
+
+      var cpGainCfg = (Spec.crafting && Spec.crafting.craftPower) || { crafterDailyGain: 6.5, helperDailyGain: 0.7 };
+      var cpGain = effectiveRole === ROLE_TYPES.CRAFTER
+        ? cpGainCfg.crafterDailyGain * (1 + wv.stats.dexterity * 0.05) * workMult
+        : cpGainCfg.helperDailyGain * workMult;
+      if (effectiveRole === ROLE_TYPES.CRAFTER && workOnStorage(state, wv, cpGain)) {
+        wv.fatigue = clamp(wv.fatigue + Spec.survival.fatigueGainPerWork * getTraitMult(wv, 'fatigueGainMult', 1.0), 0, 100);
+        continue;
+      }
 
       var out = roleSpec ? roleSpec.output : {};
       var ecoForageMult = state.ecosystem ? computeEcoYieldMult(state.ecosystem.forage) : 1.0;
@@ -5722,10 +5888,6 @@
           addTechWork(state, state.priorityBranch, out.techWork * earlyTechMult * (1 + wv.stats.dexterity * 0.07) * workMult);
         }
       }
-      var cpGainCfg = (Spec.crafting && Spec.crafting.craftPower) || { crafterDailyGain: 6.5, helperDailyGain: 0.7 };
-      var cpGain = effectiveRole === ROLE_TYPES.CRAFTER
-        ? cpGainCfg.crafterDailyGain * (1 + wv.stats.dexterity * 0.05) * workMult
-        : cpGainCfg.helperDailyGain * workMult;
       state.craftPower = clamp((state.craftPower === undefined ? 10 : state.craftPower) + cpGain, 0, 100);
       if (out.stressRelief) peacekeeperCount += 1 + getEffectiveCharisma(state, wv) * 0.05;
 
@@ -5928,6 +6090,25 @@
         && AGENDA_MAP.agenda_monogamy_law) {
         pickedAgenda = AGENDA_MAP.agenda_monogamy_law;
       }
+      // 파퓰리즘 성향 독재자는 민심이 크게 흔들릴 때 완화책을 의제로 올린다.
+      // 현재 능력치 계약에 지능 항목이 없어 덱스터리티를 판단력의 대리 지표로 사용한다.
+      if (!pickedAgenda && state.regime === REGIME_TYPES.AUTOCRACY && state.leaderId) {
+        var popCfg = (Spec.vNext4 && Spec.vNext4.charismaIsolation) || {};
+        var popLeader = getVillagerById(state, state.leaderId);
+        var dissatisfiedCount = getAliveVillagers(state).filter(function (v) {
+          return v.lifeStage !== LIFE_STAGES.CHILD && v.id !== state.leaderId && (v.stress >= 45 || v.faith <= 40);
+        }).length;
+        var minDissent = popCfg.populistAgendaMinDissent || 3;
+        var popLeaderHasHighJudgment = popLeader && popLeader.stats
+          && popLeader.stats.dexterity >= (popCfg.highJudgmentDexterityThreshold || 14);
+        var popAgendaId = popLeaderHasHighJudgment && state.resources.water < 25 && AGENDA_MAP.agenda_water_source
+          ? 'agenda_water_source' : 'agenda_food_ration';
+        if (state.day >= (popCfg.populistAgendaMinDay || 6) && popLeader
+          && dissatisfiedCount >= minDissent && AGENDA_MAP[popAgendaId]
+          && (state.agendaCooldowns[popAgendaId] || 0) <= state.day) {
+          pickedAgenda = AGENDA_MAP[popAgendaId];
+        }
+      }
       if (!pickedAgenda) {
         var stSpec = Spec.civilizationStages[state.civStage];
         var poolIds = stSpec ? stSpec.agendaIds.slice() : Spec.civilizationStages.SURVIVAL_DAWN.agendaIds.slice();
@@ -6059,6 +6240,7 @@
       }
 
       case ACTION_TYPES.RESOLVE_TIGER_HUNT: {
+        if (!next.pendingTigerHunt) break;
         var huntMode = payload.mode === 'HIDE' ? 'HIDE' : 'HUNT_TOGETHER';
         resolveTigerHuntOutcome(next, huntMode, r);
         break;
@@ -6351,6 +6533,7 @@
             if (voter.voteHistory.length > 6) voter.voteHistory.shift();
           }
         }
+        var pendingFuneralBeforeEffects = next.pendingFuneral;
         applyAgendaEffects(next, chosenOpt, r, vote.targetVillagerId);
         if (agenda.id === 'agenda_defector_return') {
           applyDefectorReturnDecision(next, chosenOpt.id === 'accept_defector', r);
@@ -6358,9 +6541,9 @@
         // 의제 게이트가 새로 열렸을 때 이미 찬 작업량/자원 즉시 완공 체크
         addTechWork(next, TECH_BRANCHES.RAFT, 0);
         addTechWork(next, TECH_BRANCHES.PALACE, 0);
-        next.activeVote = null;
-        next.pendingFuneral = null;
-        if (next.phase !== GAME_PHASES.ENDED) {
+        if (next.activeVote === vote) next.activeVote = null;
+        if (next.pendingFuneral === pendingFuneralBeforeEffects) next.pendingFuneral = null;
+        if (next.phase !== GAME_PHASES.ENDED && !next.activeVote) {
           next.phase = next.civilWar.active ? GAME_PHASES.CIVIL_WAR : GAME_PHASES.PLAYING;
         }
         break;
@@ -6381,7 +6564,7 @@
         var risk = computeGreedRisk(selected.length);
         var sideEffects = [];
         if (risk.maxSideEffects > 0 && r() < risk.sideEffectChance) {
-          var sePool = Spec.genetics.sideEffectTraits.slice();
+          var sePool = Spec.genetics.sideEffectTraits.filter(function (trait) { return trait.id !== 'TIGER_SCAR'; });
           var seCount = risk.maxSideEffects === 2 && r() < 0.55 ? 2 : 1;
           for (var sc = 0; sc < seCount && sePool.length > 0; sc++) {
             var sePicked = pickOne(r, sePool);
@@ -6420,6 +6603,7 @@
           parentBId: pb.parentBId
         }, r);
         next.villagers.push(baby);
+        assignRebelChildren(next, r);
         if (parentA && !Array.isArray(parentA.childIds)) parentA.childIds = [];
         if (parentB && !Array.isArray(parentB.childIds)) parentB.childIds = [];
         if (parentA && parentA.childIds.indexOf(baby.id) === -1) parentA.childIds.push(baby.id);
@@ -6598,6 +6782,7 @@
     isRadicalizedRebel: isRadicalizedRebel,
     handleDefectorReturnRequest: handleDefectorReturnRequest,
     getStorageCapacity: getStorageCapacity,
+    isStorageRecipeAvailable: isStorageRecipeAvailable,
     getStorageCapacities: getStorageCapacities,
     addResource: addResource,
     resolveTyphoonDestruction: resolveTyphoonDestruction,
