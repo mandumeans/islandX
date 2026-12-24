@@ -169,7 +169,7 @@
 * 드래그 팬, 줌(`0.55x~1.5x`), 구역 퀵점프, 점진적 안개 해금(`COAST`+`FOREST` → `PLAZA`+`HIGHLAND` → `HIDEOUT`).
 * **Anti-Slop / Show, Don't Tell**: UI에 계산식·확률·내부 규칙을 장황하게 노출하지 않고, 아이콘·색상 링·스프라이트 아우라·1줄 말풍선·짧은 라벨로 관찰하게 함.
 * **물리 자원 저장소 & 저장 한도(`storages`)**: 8종 자원(`food`/`water`/`wood`/`stone`/`fiber`/`herb`/`hide`/`weapons`) 모두 물리 저장소(초기 해변 3종 → 광장 해금 시 3종 증설 → 고지대 2단계 석재 금고)에 보관되며, **저장소가 가득 차면 추가 적재 불가(`addResource` 하드 캡)**. 파손 시 비례 용량 감소·초과분 유실, `BUILDER`·만재 주민이 목재를 소모해 자동 복구하며 상단 HUD에 `현재/상한`·만재 강조·파손 저장소 알림 표시.
-* **플레이 세션 ID(`runId`) & 단일 로그 파일 누적 저장**: 매 판 `IX-YYYYMMDD-HHMMSS-XXXX` 고유 ID를 발급해 단일 누적 파일 **`logs/islandX-plays.log`**(`=== [RUN <runId>] ===` ~ `=== [END <runId>] ===` 블록 upsert)에 저장합니다. `play-with-logs.cmd`(`scripts/log-server.js`) 실행 시 `navigator.sendBeacon`으로 실시간 디스크 저장되며, `file://` 실행 시 `[폴더 연결]`로 `logs` 폴더를 지정하거나 엔딩/버튼 클릭으로 단일 누적 파일을 저장할 수 있습니다.
+* **플레이 세션 ID(`runId`) & 단일 로그 파일 누적 저장**: 매 판 `IX-YYYYMMDD-HHMMSS-XXXX` 고유 ID를 발급해 단일 누적 파일 **`logs/islandX-plays.log`**(`=== [RUN <runId>] ===` ~ `=== [END <runId>] ===` 블록 upsert)에 저장합니다. 로그 모달·엔딩 모달 모두 **`📁 logs 저장`**(로컬 서버/`showDirectoryPicker` 지원 환경에서만 노출)과 **`⬇ 로그 다운로드`**(GitHub Pages 포함 모든 환경에서 누적 `.log` 직접 내려받기) 2개 버튼으로 통일합니다.
 
 ---
 
@@ -341,3 +341,5 @@
 * **v2.14.2 (2026-12-24)**:
   * **개간 농지(농작물) 4단계 16비트 픽셀 아트 전면 교체**: 기존 타원 밭·선 고랑·이모지(`🌱`/`🌿`/`🌾`/`🥀`) 임시 그래픽을 Nano Banana 4프레임 `spritesheet_farm_clean.png`(`640×160`, 투명도 `66.0%`, 기준선 고정 동일 배율 스케일링) 스프라이트로 교체(0: 새싹, 1: 생장, 2: 수확기 황금곡식·과실, 3: 가뭄/태풍 피해 고사). Zero-CORS 번들 및 MQS 5 PNG 무결성 검사 등록.
   * **농지 클릭 상호작용 연동**: 각 농지 스프라이트에 `isAnyModalOpen()` + 드래그 거리(`< 10px`) 가드가 적용된 `pointerup` 핸들러를 추가해 성장률·비옥도 플로팅/토스트 안내 표시.
+* **v2.14.3 (2026-12-24)**:
+  * **로그 저장/다운로드 버튼 2종 단순화**: `#modal-log`와 `#modal-ending`에 난립하던 로그 버튼(`로그 복사`/`공유`/`GitHub 기록`/`분석 로그`/`전체 판 기록`)을 **`📁 logs 저장`**(로컬 로그 서버 또는 File System Access API 지원 시에만 노출) 및 **`⬇ 로그 다운로드`**(GitHub Pages 포함 항상 누적 `.log` 다운로드) 2개로 통일.

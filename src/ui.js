@@ -3199,13 +3199,6 @@
     renderEndingChronicle();
     archiveEndedRunIfNeeded();
 
-    var histBtn = $('btn-ending-history');
-    if (histBtn) {
-      var savedRuns = loadRunHistory();
-      histBtn.classList.toggle('hidden', savedRuns.length === 0);
-      histBtn.textContent = '전체 판 기록 (' + savedRuns.length + ')';
-    }
-
     var canEndless = Spec.endlessMode.allowContinueFrom.indexOf(state.ending) !== -1;
     $('btn-ending-endless').classList.toggle('hidden', !canEndless);
     $('btn-ending-depart').classList.toggle('hidden', state.ending !== 'ENDING_RAFT_ESCAPE');
@@ -3232,48 +3225,6 @@
       hideModal('modal-log');
     });
 
-    if ($('btn-log-dir-bind')) {
-      $('btn-log-dir-bind').addEventListener('click', function () {
-        Audio.unlock();
-        Audio.playClick();
-        if (typeof window.showDirectoryPicker !== 'function') {
-          showToast('이 브라우저는 폴더 연결을 지원하지 않습니다. play-with-logs.cmd를 사용하세요.', state.mainCampZone);
-          return;
-        }
-        window.showDirectoryPicker({ mode: 'readwrite' }).then(function (handle) {
-          logDirHandle = handle;
-          $('btn-log-dir-bind').textContent = '✓ logs 연결됨';
-          $('btn-log-dir-bind').classList.add('active');
-          persistSessionLog(false);
-        }).catch(function () {});
-      });
-    }
-
-    function copyTextToClipboard(text) {
-      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        return navigator.clipboard.writeText(text).catch(function () {
-          return fallbackCopyText(text);
-        });
-      }
-      return fallbackCopyText(text);
-    }
-
-    function fallbackCopyText(text) {
-      return new Promise(function (resolve) {
-        try {
-          var ta = document.createElement('textarea');
-          ta.value = text;
-          ta.style.position = 'fixed';
-          ta.style.opacity = '0';
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand('copy');
-          document.body.removeChild(ta);
-        } catch (e) {}
-        resolve();
-      });
-    }
-
     function flashBtn(btn, msg) {
       if (!btn) return;
       if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent;
@@ -3281,39 +3232,82 @@
       setTimeout(function () { btn.textContent = btn.dataset.origLabel; }, 2000);
     }
 
-    function buildCompactIssueBody(st, seed, curRunId) {
-      var full = buildAnalysisReportText(st, seed, curRunId);
-      var parts = full.split('[전체 연대기');
-      var head = (parts[0] || '').trim();
-      var chronLines = parts[1] ? parts[1].split('\n').slice(1).filter(function (l) {
-        return l && !/\[(IMMUNITY|CONTAGION|DEBATE|CRUSH|LOVE)\]/.test(l);
-      }) : [];
-      var tail = chronLines.slice(-25).join('\n');
-      var body = '### 플레이 로그 요약 (`' + curRunId + '`)\n\n```\n' + head.slice(0, 2200) + '\n```\n\n';
-      if (tail) body += '#### 주요 사건 (최근 25건)\n```\n' + tail.slice(0, 1400) + '\n```\n';
-      return body.slice(0, 3800);
+    function isLocalLogServer() {
+      return typeof window !== 'undefined' && window.location
+        && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+        && (window.location.protocol === 'http:' || window.location.protocol === 'https:');
     }
 
-    if ($('btn-live-log-copy')) {
-      $('btn-live-log-copy').addEventListener('click', function () {
+    function canSaveToLogsFolder() {
+      return isLocalLogServer() || (typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function');
+    }
+
+    function syncLogSaveButtons() {
+      var supported = canSaveToLogsFolder();
+      ['btn-log-dir-bind', 'btn-ending-save-dir'].forEach(function (id) {
+        var b = $(id);
+        if (!b) return;
+        b.classList.toggle('hidden', !supported);
+        if (supported && logDirHandle) {
+          b.textContent = '📁 logs 저장 ✓';
+          b.dataset.origLabel = '📁 logs 저장 ✓';
+          b.classList.add('active');
+        }
+      });
+    }
+
+    function saveLogToLocalFolder(btn) {
+      var report = buildAnalysisReportText(state, rngSeed, runId);
+      var merged = upsertRunBlock(getUnifiedLogText(), runId, report);
+      try { localStorage.setItem(UNIFIED_LOG_STORAGE_KEY, merged); } catch (e) {}
+      if (isLocalLogServer()) {
+        persistSessionLog(false);
+        flashBtn(btn, 'logs/ 저장됨 ✓');
+        return;
+      }
+      if (logDirHandle) {
+        writeUnifiedLogToBoundDirectory(runId, report);
+        flashBtn(btn, 'logs/ 저장됨 ✓');
+        return;
+      }
+      if (typeof window.showDirectoryPicker === 'function') {
+        window.showDirectoryPicker({ mode: 'readwrite' }).then(function (handle) {
+          logDirHandle = handle;
+          persistSessionLog(false);
+          syncLogSaveButtons();
+          flashBtn(btn, 'logs/ 저장됨 ✓');
+        }).catch(function () {});
+      }
+    }
+
+    function downloadUnifiedLog() {
+      var merged = upsertRunBlock(getUnifiedLogText(), runId, buildAnalysisReportText(state, rngSeed, runId));
+      try { localStorage.setItem(UNIFIED_LOG_STORAGE_KEY, merged); } catch (e) {}
+      downloadTextFile(UNIFIED_LOG_FILENAME, merged, 'text/plain;charset=utf-8');
+    }
+
+    syncLogSaveButtons();
+
+    if ($('btn-log-dir-bind')) {
+      $('btn-log-dir-bind').addEventListener('click', function () {
+        Audio.unlock();
         Audio.playClick();
-        var btn = $('btn-live-log-copy');
-        copyTextToClipboard(buildAnalysisReportText(state, rngSeed, runId)).then(function () {
-          flashBtn(btn, '복사됨 ✓');
-        });
+        saveLogToLocalFolder(this);
+      });
+    }
+
+    if ($('btn-ending-save-dir')) {
+      $('btn-ending-save-dir').addEventListener('click', function () {
+        Audio.unlock();
+        Audio.playClick();
+        saveLogToLocalFolder(this);
       });
     }
 
     $('btn-live-log-export').addEventListener('click', function () {
       Audio.unlock();
       Audio.playClick();
-      var merged = upsertRunBlock(getUnifiedLogText(), runId, buildAnalysisReportText(state, rngSeed, runId));
-      try { localStorage.setItem(UNIFIED_LOG_STORAGE_KEY, merged); } catch (e) {}
-      if (logDirHandle) {
-        writeUnifiedLogToBoundDirectory(runId, buildAnalysisReportText(state, rngSeed, runId));
-      } else {
-        downloadTextFile(UNIFIED_LOG_FILENAME, merged, 'text/plain;charset=utf-8');
-      }
+      downloadUnifiedLog();
     });
 
     document.querySelectorAll('#live-log-filters [data-log-filter]').forEach(function (btn) {
@@ -3810,65 +3804,10 @@
       dispatchAndSync({ type: ACTION_TYPES.CONTINUE_ENDLESS, payload: { departEscapists: true } });
     });
 
-    if ($('btn-ending-copy')) {
-      $('btn-ending-copy').addEventListener('click', function () {
-        Audio.playClick();
-        var btn = $('btn-ending-copy');
-        copyTextToClipboard(buildAnalysisReportText(state, rngSeed, runId)).then(function () {
-          flashBtn(btn, '복사됨 ✓');
-        });
-      });
-    }
-
-    if ($('btn-ending-share')) {
-      $('btn-ending-share').addEventListener('click', function () {
-        Audio.playClick();
-        var btn = $('btn-ending-share');
-        var report = buildAnalysisReportText(state, rngSeed, runId);
-        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-          navigator.share({ title: 'islandX 플레이 로그 (' + runId + ')', text: report }).catch(function () {});
-        } else {
-          copyTextToClipboard(report).then(function () { flashBtn(btn, '복사됨 ✓'); });
-        }
-      });
-    }
-
-    if ($('btn-ending-gh-issue')) {
-      $('btn-ending-gh-issue').addEventListener('click', function () {
-        Audio.playClick();
-        var btn = $('btn-ending-gh-issue');
-        var full = buildAnalysisReportText(state, rngSeed, runId);
-        copyTextToClipboard(full);
-        var title = '[PlayLog] ' + runId + ' · ' + state.regime + ' · D' + state.day + ' · ' + (state.ending || '진행중');
-        var body = buildCompactIssueBody(state, rngSeed, runId);
-        var url = 'https://github.com/mandumeans/islandX/issues/new?title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body);
-        window.open(url, '_blank', 'noopener');
-        flashBtn(btn, 'Issue 열림 ✓');
-      });
-    }
-
     $('btn-ending-export').addEventListener('click', function () {
+      Audio.unlock();
       Audio.playClick();
-      var btn = $('btn-ending-export');
-      if (!logDirHandle && autoDownloadedAt[runId] && (Date.now() - autoDownloadedAt[runId] < 15000)) {
-        var prevText = btn.textContent;
-        btn.textContent = '이미 자동 저장됨';
-        setTimeout(function () { btn.textContent = prevText; }, 2000);
-        return;
-      }
-      var merged = upsertRunBlock(getUnifiedLogText(), runId, buildAnalysisReportText(state, rngSeed, runId));
-      try { localStorage.setItem(UNIFIED_LOG_STORAGE_KEY, merged); } catch (e) {}
-      if (logDirHandle) {
-        writeUnifiedLogToBoundDirectory(runId, buildAnalysisReportText(state, rngSeed, runId));
-      } else {
-        downloadTextFile(UNIFIED_LOG_FILENAME, merged, 'text/plain;charset=utf-8');
-      }
-    });
-
-    $('btn-ending-history').addEventListener('click', function () {
-      Audio.playClick();
-      var savedRuns = loadRunHistory();
-      downloadTextFile('islandX_all_runs_' + savedRuns.length + '.json', JSON.stringify(savedRuns, null, 2), 'application/json;charset=utf-8');
+      downloadUnifiedLog();
     });
 
     $('btn-ending-restart').addEventListener('click', function () {
