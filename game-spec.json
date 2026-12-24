@@ -4280,5 +4280,99 @@
       "reductionPerPoint": 0.055,
       "maxReduction": 0.72
     }
+  },
+  "storageSystem": {
+    "emergencyFloor": {
+      "food": 12,
+      "water": 12,
+      "wood": 10,
+      "stone": 8,
+      "fiber": 8,
+      "herb": 6,
+      "hide": 6,
+      "weapons": 3
+    },
+    "repairPerBuilder": 25,
+    "repairWoodCost": 3,
+    "emergencyRepairNoWood": 12,
+    "facilities": [
+      {
+        "id": "coast_food_rack",
+        "name": "해변 식량 건조대",
+        "zone": "COAST",
+        "x": 565,
+        "y": 1085,
+        "spriteKey": "drying_rack",
+        "maxHp": 100,
+        "unlockCondition": "INITIAL",
+        "capacities": { "food": 75, "herb": 24 }
+      },
+      {
+        "id": "coast_water_barrel",
+        "name": "해변 식수 저장조",
+        "zone": "COAST",
+        "x": 445,
+        "y": 1145,
+        "spriteKey": "water_well",
+        "maxHp": 100,
+        "unlockCondition": "INITIAL",
+        "capacities": { "water": 75 }
+      },
+      {
+        "id": "coast_stockpile",
+        "name": "해변 자재 창고",
+        "zone": "COAST",
+        "x": 520,
+        "y": 1150,
+        "spriteKey": "stockpile_crates",
+        "maxHp": 100,
+        "unlockCondition": "INITIAL",
+        "capacities": { "wood": 70, "stone": 40, "fiber": 40, "hide": 24, "weapons": 10 }
+      },
+      {
+        "id": "plaza_granary",
+        "name": "광장 식량·약초고",
+        "zone": "PLAZA",
+        "x": 1395,
+        "y": 675,
+        "spriteKey": "drying_rack",
+        "maxHp": 120,
+        "unlockCondition": "ZONE_PLAZA",
+        "capacities": { "food": 95, "herb": 36 }
+      },
+      {
+        "id": "plaza_well",
+        "name": "광장 석조 우물",
+        "zone": "PLAZA",
+        "x": 1215,
+        "y": 690,
+        "spriteKey": "water_well",
+        "maxHp": 120,
+        "unlockCondition": "ZONE_PLAZA",
+        "capacities": { "water": 95 }
+      },
+      {
+        "id": "plaza_stockpile",
+        "name": "광장 중앙 물자창고",
+        "zone": "PLAZA",
+        "x": 1415,
+        "y": 745,
+        "spriteKey": "stockpile_crates",
+        "maxHp": 120,
+        "unlockCondition": "ZONE_PLAZA",
+        "capacities": { "wood": 90, "stone": 110, "fiber": 50, "hide": 36, "weapons": 18 }
+      },
+      {
+        "id": "highland_vault",
+        "name": "고지대 석재 금고",
+        "zone": "HIGHLAND",
+        "x": 2030,
+        "y": 395,
+        "spriteKey": "wooden_hut",
+        "maxHp": 150,
+        "unlockCondition": "ZONE_HIGHLAND_STAGE2",
+        "capacities": { "wood": 60, "stone": 90, "food": 50, "water": 50, "weapons": 14 }
+      }
+    ]
   }
 }

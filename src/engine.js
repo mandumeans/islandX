@@ -841,6 +841,24 @@
       campfire: Spec.survival.initialCampfire,
       divinePower: Spec.survival.initialDivinePower,
       craftPower: (Spec.crafting && Spec.crafting.craftPower && Spec.crafting.craftPower.initial) || 10,
+      storages: (Spec.storageSystem && Array.isArray(Spec.storageSystem.facilities) ? Spec.storageSystem.facilities : []).map(function (f) {
+        return {
+          id: f.id,
+          name: f.name,
+          zone: f.zone,
+          x: f.x,
+          y: f.y,
+          spriteKey: f.spriteKey,
+          maxHp: f.maxHp,
+          hp: f.maxHp,
+          unlockCondition: f.unlockCondition,
+          built: f.unlockCondition === 'INITIAL',
+          destroyed: false,
+          lastDamagedDay: -99,
+          capacities: Object.assign({}, f.capacities)
+        };
+      }),
+      lastTyphoonStrikeSeq: 0,
       nextVoteDay: Spec.votingRules.firstVoteDay,
       nextElectionDay: Spec.regimes.REPUBLIC.electionIntervalDays,
       leaderId: null,
@@ -1418,6 +1436,233 @@
     return true;
   }
 
+  function getStorageCapacity(state, rk) {
+    var sCfg = Spec.storageSystem || {};
+    var floor = (sCfg.emergencyFloor && typeof sCfg.emergencyFloor[rk] === 'number') ? sCfg.emergencyFloor[rk] : 10;
+    if (!state || !Array.isArray(state.storages)) return 9999;
+    var sum = 0;
+    for (var i = 0; i < state.storages.length; i++) {
+      var st = state.storages[i];
+      if (!st || !st.built || st.destroyed || st.hp <= 0) continue;
+      var baseCap = (st.capacities && st.capacities[rk]) || 0;
+      if (baseCap > 0) {
+        sum += Math.round(baseCap * Math.max(0, st.hp) / Math.max(1, st.maxHp));
+      }
+    }
+    return Math.max(floor, sum);
+  }
+
+  function getStorageCapacities(state) {
+    var out = {};
+    for (var i = 0; i < RESOURCE_KEYS.length; i++) {
+      var rk = RESOURCE_KEYS[i];
+      out[rk] = getStorageCapacity(state, rk);
+    }
+    return out;
+  }
+
+  function addResource(state, rk, delta) {
+    if (!Number.isFinite(delta) || delta === 0) return 0;
+    if (delta < 0) {
+      state.resources[rk] = Math.max(0, (state.resources[rk] || 0) + delta);
+      return delta;
+    }
+    var cur = state.resources[rk] || 0;
+    var cap = getStorageCapacity(state, rk);
+    if (cur >= cap) return 0;
+    var nextVal = Math.min(cap, cur + delta);
+    state.resources[rk] = nextVal;
+    return nextVal - cur;
+  }
+
+  function syncStorageUnlocks(state) {
+    if (!state || !Array.isArray(state.storages)) return;
+    var hasPlaza = state.unlockedZones.indexOf(ZONES.PLAZA) !== -1;
+    var hasHighland = state.unlockedZones.indexOf(ZONES.HIGHLAND) !== -1;
+    var maxStage = Math.max((state.tech && state.tech.RAFT && state.tech.RAFT.stage) || 0, (state.tech && state.tech.PALACE && state.tech.PALACE.stage) || 0);
+    var builtPlaza = false;
+    var builtVault = false;
+    for (var i = 0; i < state.storages.length; i++) {
+      var st = state.storages[i];
+      if (st.built) continue;
+      if (st.unlockCondition === 'ZONE_PLAZA' && hasPlaza) {
+        st.built = true;
+        st.hp = st.maxHp;
+        st.destroyed = false;
+        builtPlaza = true;
+      } else if (st.unlockCondition === 'ZONE_HIGHLAND_STAGE2' && hasHighland && maxStage >= 2) {
+        st.built = true;
+        st.hp = st.maxHp;
+        st.destroyed = false;
+        builtVault = true;
+      }
+    }
+    if (builtPlaza) {
+      addLog(state, 'STORAGE', '🏗 광장 확장과 함께 신규 저장소(식량·약초고, 석조 우물, 중앙 물자창고)가 완공되었습니다!', ZONES.PLAZA);
+    }
+    if (builtVault) {
+      addLog(state, 'STORAGE', '🏰 고지대 석재 금고가 완공되어 저장 한도가 대폭 확장되었습니다!', ZONES.HIGHLAND);
+    }
+  }
+
+  function getMostDamagedStorage(state) {
+    if (!state || !Array.isArray(state.storages)) return null;
+    var worst = null;
+    var worstRatio = 1.0;
+    for (var i = 0; i < state.storages.length; i++) {
+      var st = state.storages[i];
+      if (!st || !st.built || st.hp >= st.maxHp) continue;
+      var ratio = st.hp / Math.max(1, st.maxHp);
+      if (ratio < worstRatio) {
+        worstRatio = ratio;
+        worst = st;
+      }
+    }
+    return worst;
+  }
+
+  function repairDamagedStorages(state, repairWorker) {
+    var st = getMostDamagedStorage(state);
+    if (!st) return false;
+    var sCfg = Spec.storageSystem || {};
+    var woodCost = sCfg.repairWoodCost || 3;
+    var gain = sCfg.emergencyRepairNoWood || 12;
+    if ((state.resources.wood || 0) >= woodCost) {
+      state.resources.wood = Math.max(0, state.resources.wood - woodCost);
+      gain = sCfg.repairPerBuilder || 25;
+    }
+    st.hp = Math.min(st.maxHp, st.hp + gain);
+    if (st.destroyed && st.hp >= Math.round(st.maxHp * 0.4)) {
+      st.destroyed = false;
+    }
+    if (st.hp >= st.maxHp) {
+      addLog(state, 'STORAGE', '🔨 ' + repairWorker.name + '이(가) ' + st.name + '을(를) 완전히 복구했습니다!', st.zone);
+    }
+    return true;
+  }
+
+  var RES_LABEL_SHORT = {
+    food: '식량',
+    water: '식수',
+    wood: '목재',
+    stone: '석재',
+    fiber: '덩굴',
+    herb: '약초',
+    hide: '가죽',
+    weapons: '무기'
+  };
+
+  function resolveTyphoonDestruction(state, rng, isFollowUpDay) {
+    if (!state || !Array.isArray(state.storages)) return [];
+    var r = safeRng(rng);
+    var mitigation = ((state.tech && state.tech.PALACE && state.tech.PALACE.stage >= 2) || (Array.isArray(state.discoveredRecipes) && state.discoveredRecipes.indexOf('shelter_kit') !== -1)) ? 0.55 : 1.0;
+    var intact = state.storages.filter(function (st) { return st && st.built && st.hp > 0; });
+    if (intact.length === 0) return [];
+
+    // 해변(COAST) 저장소 우선 피해, 이후 광장/고지대
+    var coastPool = intact.filter(function (st) { return st.zone === ZONES.COAST; });
+    var otherPool = intact.filter(function (st) { return st.zone !== ZONES.COAST; });
+    function shuffleLocal(arr) {
+      var copy = arr.slice();
+      for (var si = copy.length - 1; si > 0; si--) {
+        var sj = Math.floor(r() * (si + 1));
+        var tmp = copy[si]; copy[si] = copy[sj]; copy[sj] = tmp;
+      }
+      return copy;
+    }
+    var ordered = shuffleLocal(coastPool).concat(shuffleLocal(otherPool));
+    var strikeCount = (!isFollowUpDay && mitigation >= 1.0 && ordered.length >= 3) ? 2 : 1;
+    var targets = ordered.slice(0, strikeCount);
+
+    if (!state.activeIncident) {
+      state.activeIncident = {
+        id: 'inc_typhoon',
+        title: '열대 태풍 상륙',
+        category: 'WEATHER',
+        severity: 'HIGH',
+        zone: ZONES.COAST,
+        dayStarted: state.day,
+        daysLeft: 2,
+        summary: ''
+      };
+    }
+    if (!Array.isArray(state.activeIncident.typhoonStrikes)) {
+      state.activeIncident.typhoonStrikes = [];
+    }
+
+    var strikes = [];
+    var summaryParts = [];
+    for (var ti = 0; ti < targets.length; ti++) {
+      var st = targets[ti];
+      var totalCapBefore = {};
+      var capKeys = Object.keys(st.capacities || {});
+      for (var ci = 0; ci < capKeys.length; ci++) {
+        var rk = capKeys[ci];
+        totalCapBefore[rk] = getStorageCapacity(state, rk);
+      }
+      var dmg = Math.round((55 + r() * 45) * mitigation * (isFollowUpDay ? 0.75 : 1.0));
+      st.hp = Math.max(0, st.hp - dmg);
+      if (st.hp <= 0) {
+        st.hp = 0;
+        st.destroyed = true;
+      }
+      st.lastDamagedDay = state.day;
+
+      var losses = {};
+      var lossLabels = [];
+      for (var li = 0; li < capKeys.length; li++) {
+        var lrk = capKeys[li];
+        var capShare = (st.capacities[lrk] || 0) / Math.max(1, totalCapBefore[lrk]);
+        var storedInside = (state.resources[lrk] || 0) * capShare;
+        var lossRatio = st.destroyed ? (0.75 * mitigation) : (0.42 * mitigation);
+        var destroyedAmt = Math.min(state.resources[lrk] || 0, Math.round(storedInside * lossRatio));
+        if (storedInside >= 2 && destroyedAmt < 1) destroyedAmt = 1;
+        state.resources[lrk] = Math.max(0, (state.resources[lrk] || 0) - destroyedAmt);
+
+        var newCap = getStorageCapacity(state, lrk);
+        if ((state.resources[lrk] || 0) > newCap) {
+          var spilled = state.resources[lrk] - newCap;
+          state.resources[lrk] = newCap;
+          destroyedAmt += Math.round(spilled);
+        }
+        if (destroyedAmt > 0) {
+          losses[lrk] = destroyedAmt;
+          lossLabels.push((RES_LABEL_SHORT[lrk] || lrk) + ' -' + destroyedAmt);
+        }
+      }
+
+      var rec = {
+        storageId: st.id,
+        name: st.name,
+        x: st.x,
+        y: st.y,
+        zone: st.zone,
+        destroyed: st.destroyed,
+        hpAfter: st.hp,
+        maxHp: st.maxHp,
+        losses: losses,
+        day: state.day
+      };
+      strikes.push(rec);
+      state.activeIncident.typhoonStrikes.push(rec);
+      state.lastTyphoonStrikeSeq = (state.lastTyphoonStrikeSeq || 0) + 1;
+
+      var lossText = lossLabels.join(', ');
+      summaryParts.push(st.name + (st.destroyed ? ' 완파' : ' 파손'));
+      addLog(
+        state,
+        'TYPHOON_DAMAGE',
+        '🌪️ 태풍이 ' + st.name + '을(를) 강타해 ' + (st.destroyed ? '완파' : '파손(HP ' + Math.round(st.hp) + ')') + '시켰습니다!' + (lossText ? ' 저장 자원 소실: ' + lossText : ''),
+        st.zone
+      );
+    }
+
+    if (summaryParts.length > 0) {
+      state.activeIncident.summary = summaryParts.join(' · ') + ' — 저장 물자 유실!';
+    }
+    return strikes;
+  }
+
   function tryAutonomousCrafting(state, v, rng) {
     var recipes = Spec.crafting.recipes;
     var cpCfg = (Spec.crafting && Spec.crafting.craftPower) || { crafterRecipeCost: 5, baseRecipeCost: 8 };
@@ -1462,7 +1707,7 @@
     } else {
       addItemToInventory(v, recipe.id, 1);
     }
-    if (eff.weaponsAdd) state.resources.weapons += eff.weaponsAdd;
+    if (eff.weaponsAdd) addResource(state, 'weapons', eff.weaponsAdd);
     if (eff.techWorkBonus) addTechWork(state, state.priorityBranch, eff.techWorkBonus);
     if (eff.campfireRestore) state.campfire = clamp(state.campfire + eff.campfireRestore, 0, 100);
     if (eff.healthRestore) v.health = clamp(v.health + eff.healthRestore, -v.stats.willpower, 100);
@@ -1919,14 +2164,14 @@
   function applyAgendaEffects(state, option, rng, targetVillagerId) {
     var eff = option.effects || {};
     var alive = getAliveVillagers(state);
-    if (eff.food) state.resources.food = Math.max(0, state.resources.food + eff.food);
-    if (eff.water) state.resources.water = Math.max(0, state.resources.water + eff.water);
-    if (eff.wood) state.resources.wood = Math.max(0, state.resources.wood + eff.wood);
-    if (eff.stone) state.resources.stone = Math.max(0, state.resources.stone + eff.stone);
-    if (eff.fiber) state.resources.fiber = Math.max(0, state.resources.fiber + eff.fiber);
-    if (eff.herb) state.resources.herb = Math.max(0, state.resources.herb + eff.herb);
-    if (eff.hide) state.resources.hide = Math.max(0, state.resources.hide + eff.hide);
-    if (eff.weapons) state.resources.weapons = Math.max(0, state.resources.weapons + eff.weapons);
+    if (eff.food) addResource(state, 'food', eff.food);
+    if (eff.water) addResource(state, 'water', eff.water);
+    if (eff.wood) addResource(state, 'wood', eff.wood);
+    if (eff.stone) addResource(state, 'stone', eff.stone);
+    if (eff.fiber) addResource(state, 'fiber', eff.fiber);
+    if (eff.herb) addResource(state, 'herb', eff.herb);
+    if (eff.hide) addResource(state, 'hide', eff.hide);
+    if (eff.weapons) addResource(state, 'weapons', eff.weapons);
     if (eff.campfire) state.campfire = clamp(state.campfire + eff.campfire, 0, 100);
     if (eff.divinePower) state.divinePower = clamp(state.divinePower + eff.divinePower, 0, 100);
     if (eff.craftDiscoveryBoost) state.activeModifiers.craftDiscoveryBoost = eff.craftDiscoveryBoost;
@@ -2519,7 +2764,7 @@
     if (mode === DIPLOMACY_STATES.TRADE) {
       if (state.resources.wood >= cfg.tradeCostWood) {
         state.resources.wood -= cfg.tradeCostWood;
-        state.resources.food += cfg.tradeGainFood;
+        addResource(state, 'food', cfg.tradeGainFood);
         state.rebelTribe.resources.wood += cfg.tradeCostWood;
         state.rebelTribe.resources.food = Math.max(0, state.rebelTribe.resources.food - Math.min(state.rebelTribe.resources.food, cfg.tradeGainFood * 0.6));
         state.rebelTribe.lastTradeDay = state.day;
@@ -2600,8 +2845,8 @@
       }
     }
     if (tigerWon) {
-      state.resources.food += cfg.winFood;
-      state.resources.hide += cfg.winHide;
+      addResource(state, 'food', cfg.winFood);
+      addResource(state, 'hide', cfg.winHide);
       state.prestige = (state.prestige || 0) + cfg.winPrestige;
       addLog(state, 'TIGER_HUNT', '🐅 합동 사냥 성공! 식량 +' + cfg.winFood + ', 가죽 +' + cfg.winHide + ', 명성 +' + cfg.winPrestige, ZONES.FOREST);
     } else {
@@ -2715,7 +2960,7 @@
       addLog(state, 'ECOSYSTEM', '🐟 육상 채집지가 고갈되어 해안 어업으로 전환했습니다.', ZONES.COAST);
     }
     if (eco.marineFishingActive) {
-      state.resources.food += eCfg.marineFishingFoodYield * 0.55;
+      addResource(state, 'food', eCfg.marineFishingFoodYield * 0.55);
     }
 
     // 왕궁 2단계+ 인공 관개·농경 전환
@@ -2726,7 +2971,7 @@
     }
     if (eco.irrigationActive) {
       var farmers = Math.max(1, getAliveVillagers(state).filter(function (v) { return v.tribe !== TRIBE_TYPES.REBEL_TRIBE && (v.role === ROLE_TYPES.FORAGER || v.role === ROLE_TYPES.BUILDER); }).length);
-      state.resources.food += Math.min(8, farmers * eCfg.farmFoodBonusPerBuilder * 0.35);
+      addResource(state, 'food', Math.min(8, farmers * eCfg.farmFoodBonusPerBuilder * 0.35));
     }
   }
 
@@ -3253,7 +3498,80 @@
     }
   }
 
+  function isBeastRaidId(id) {
+    return id === 'inc_wild_boar_raid' || id === 'inc_beast_pack_prowl' || id === 'inc_ferocious_beast';
+  }
+
+  function resolveOngoingBeastProwl(state, rng) {
+    var inc = state.activeIncident;
+    var alive = getAliveVillagers(state);
+    if (alive.length === 0) return;
+
+    var colonyAdults = alive.filter(function (v) {
+      return v.lifeStage !== LIFE_STAGES.CHILD
+        && !v.isFeral
+        && !v.isQuarantined
+        && v.tribe !== TRIBE_TYPES.REBEL_TRIBE
+        && v.faction !== FACTION_TYPES.RESISTANCE;
+    });
+    var sheriffs = colonyAdults.filter(function (v) { return v.role === ROLE_TYPES.PEACEKEEPER; });
+    var toughFighters = colonyAdults.filter(function (v) {
+      return hasTrait(v, 'BRAWLER') || hasTrait(v, 'HERCULEAN') || v.stats.strength >= 13 || v.disposition === DISPOSITION_TYPES.REBELLIOUS;
+    });
+    toughFighters.sort(function (a, b) { return computeCombatPower(b) - computeCombatPower(a); });
+
+    var check = Math.round((inc.combatCheck || 42) * 0.85);
+    var defenders = sheriffs.length > 0 ? sheriffs : (toughFighters.length > 0 ? [toughFighters[0]] : []);
+
+    if (defenders.length > 0) {
+      var defPower = state.resources.weapons * (sheriffs.length > 0 ? 10 : 6);
+      for (var di = 0; di < defenders.length; di++) {
+        defPower += computeCombatPower(defenders[di]) * (sheriffs.length > 0 ? 1.45 : 1.15) + (sheriffs.length > 0 ? 18 : alive.length * 1.5);
+      }
+      var lead = defenders[0];
+      lead.zone = inc.zone || state.mainCampZone;
+      lead.activity = 'FIGHT';
+      inc.defenderIds = defenders.map(function (d) { return d.id; });
+      if (defPower >= check) {
+        inc.repelled = true;
+        inc.targetIds = [];
+        addResource(state, 'food', 12);
+        addResource(state, 'hide', 3);
+        setSpeech(state, lead, 'social', 'sheriff_win', 'HAPPY', null);
+        inc.summary = lead.name + '이(가) 캠프를 배회하던 ' + inc.title + '을(를) 마침내 몰아냈습니다!';
+        addLog(state, 'SKIRMISH', '🛡 ' + lead.name + '이(가) 캠프를 배회하던 ' + inc.title + '을(를) 마침내 몰아냈습니다!', inc.zone || state.mainCampZone);
+        return;
+      }
+    }
+
+    var colonyPool = alive.filter(function (v) { return v.tribe !== TRIBE_TYPES.REBEL_TRIBE; });
+    var targetPool = colonyPool.filter(function (v) {
+      return v.lifeStage !== LIFE_STAGES.CHILD
+        && (v.zone === state.mainCampZone || v.zone === ZONES.FOREST);
+    });
+    if (targetPool.length === 0) targetPool = colonyPool.length > 0 ? colonyPool : alive;
+    var victim = pickOne(rng, targetPool);
+    if (!victim) return;
+    var chaseDmg = Math.round((inc.failDamage || 18) * 0.6);
+    victim.health -= chaseDmg;
+    victim.lastDamageCause = inc.title + ' 추격';
+    applyStressDelta(victim, 6, 1.0);
+    state.resources.food = Math.max(0, state.resources.food - 4);
+    inc.targetIds = [victim.id];
+    inc.zone = victim.zone || state.mainCampZone;
+    inc.summary = victim.name + '이(가) 배회하던 맹수에게 쫓겨 부상을 입었습니다!';
+    addLog(state, 'INCIDENT', '🐗 배회하던 ' + inc.title + '이(가) ' + victim.name + '을(를) 추격해 부상을 입혔습니다!', inc.zone);
+  }
+
   function resolveIncident(state, rng) {
+    if (state.activeIncident) {
+      if (state.activeIncident.id === 'inc_typhoon' && state.activeIncident.dayStarted < state.day) {
+        resolveTyphoonDestruction(state, rng, true);
+      } else if (state.activeIncident.isBeastRaid && !state.activeIncident.repelled && state.activeIncident.dayStarted < state.day) {
+        resolveOngoingBeastProwl(state, rng);
+      }
+      return;
+    }
     var rules = Spec.incidentRules;
     if (state.day < rules.minDayForIncidents) return;
     if (state.day - state.lastIncidentDay < rules.minGapDays) return;
@@ -3361,29 +3679,43 @@
     if (picked.id === 'inc_typhoon' && state.tech.PALACE.stage >= 2) mitigation = 0.5;
     if (eff.campfire) state.campfire = clamp(state.campfire + eff.campfire * mitigation, 0, 100);
     if (eff.raftWork) addTechWork(state, TECH_BRANCHES.RAFT, eff.raftWork * mitigation);
-    if (eff.food) state.resources.food = Math.max(0, state.resources.food + eff.food);
+    if (eff.food) addResource(state, 'food', eff.food);
     if (eff.foodLossRatio) {
       var loss = Math.max(eff.foodLossMin || 0, Math.round(state.resources.food * eff.foodLossRatio));
       state.resources.food = Math.max(0, state.resources.food - loss);
     }
-    if (eff.water) state.resources.water = Math.max(0, state.resources.water + eff.water);
-    if (eff.wood) state.resources.wood = Math.max(0, state.resources.wood + eff.wood);
-    if (eff.fiber) state.resources.fiber = Math.max(0, state.resources.fiber + eff.fiber);
-    if (eff.hide) state.resources.hide = Math.max(0, state.resources.hide + eff.hide);
-    if (eff.weapons) state.resources.weapons = Math.max(0, state.resources.weapons + eff.weapons);
+    if (eff.water) addResource(state, 'water', eff.water);
+    if (eff.wood) addResource(state, 'wood', eff.wood);
+    if (eff.fiber) addResource(state, 'fiber', eff.fiber);
+    if (eff.hide) addResource(state, 'hide', eff.hide);
+    if (eff.weapons) addResource(state, 'weapons', eff.weapons);
+    if (picked.id === 'inc_typhoon') {
+      resolveTyphoonDestruction(state, rng, false);
+    }
 
     if (eff.combatCheck) {
+      var beastRaid = isBeastRaidId(picked.id);
+      if (beastRaid) {
+        state.activeIncident.isBeastRaid = true;
+        state.activeIncident.combatCheck = eff.combatCheck;
+        state.activeIncident.failDamage = eff.failDamage || 20;
+        state.activeIncident.targetIds = [];
+        state.activeIncident.defenderIds = [];
+        state.activeIncident.repelled = false;
+      }
       var sheriffs = alive.filter(function (v) {
         return v.role === ROLE_TYPES.PEACEKEEPER
           && v.lifeStage !== LIFE_STAGES.CHILD
           && !v.isFeral
           && !v.isQuarantined
+          && v.tribe !== TRIBE_TYPES.REBEL_TRIBE
           && v.faction !== FACTION_TYPES.RESISTANCE;
       });
       var toughFighters = alive.filter(function (v) {
         return v.lifeStage !== LIFE_STAGES.CHILD
           && !v.isFeral
           && !v.isQuarantined
+          && v.tribe !== TRIBE_TYPES.REBEL_TRIBE
           && v.faction !== FACTION_TYPES.RESISTANCE
           && (hasTrait(v, 'BRAWLER') || hasTrait(v, 'HERCULEAN') || v.stats.strength >= 13 || v.disposition === DISPOSITION_TYPES.REBELLIOUS);
       });
@@ -3398,13 +3730,19 @@
         }
         if (eff.lowCampfireThreshold && state.campfire < eff.lowCampfireThreshold) sheriffPower *= 0.75;
         var lead = sheriffs[0];
+        if (beastRaid) state.activeIncident.defenderIds = sheriffs.map(function (s) { return s.id; });
         if (sheriffPower >= eff.combatCheck) {
-          if (eff.winFood) state.resources.food += eff.winFood;
-          if (eff.winHide) state.resources.hide += eff.winHide;
+          if (beastRaid) state.activeIncident.repelled = true;
+          if (eff.winFood) addResource(state, 'food', eff.winFood);
+          if (eff.winHide) addResource(state, 'hide', eff.winHide);
           setSpeech(state, lead, 'social', 'sheriff_win', 'HAPPY', null);
           state.activeIncident.summary = '보안관 ' + lead.name + '이(가) ' + picked.title + '을(를) 때려잡아 격퇴했습니다!';
           addLog(state, 'SKIRMISH', '🛡 보안관 ' + lead.name + '이(가) ' + picked.title + '을(를) 때려잡았습니다!', state.activeIncident.zone);
         } else {
+          if (beastRaid) {
+            state.activeIncident.repelled = false;
+            state.activeIncident.targetIds = [lead.id];
+          }
           lead.health -= Math.round((eff.failDamage || 20) * 0.85);
           lead.lastDamageCause = picked.title;
           setSpeech(state, lead, 'social', 'sheriff_hurt', 'ANGRY', null);
@@ -3417,11 +3755,13 @@
         var fighter = toughFighters[0];
         fighter.zone = state.activeIncident.zone;
         fighter.activity = 'FIGHT';
+        if (beastRaid) state.activeIncident.defenderIds = [fighter.id];
         var fighterPower = computeCombatPower(fighter) * 1.15 + state.resources.weapons * 6 + alive.length * 1.5;
         if (eff.lowCampfireThreshold && state.campfire < eff.lowCampfireThreshold) fighterPower *= 0.7;
         if (fighterPower >= eff.combatCheck) {
-          if (eff.winFood) state.resources.food += eff.winFood;
-          if (eff.winHide) state.resources.hide += eff.winHide;
+          if (beastRaid) state.activeIncident.repelled = true;
+          if (eff.winFood) addResource(state, 'food', eff.winFood);
+          if (eff.winHide) addResource(state, 'hide', eff.winHide);
           setSpeech(state, fighter, 'social', 'tough_win', 'HAPPY', null);
           if (rng() < 0.35) {
             fighter.health -= 24;
@@ -3432,6 +3772,10 @@
           }
           state.activeIncident.summary = fighter.name + '이(가) ' + picked.title + '과 맞서 격퇴했습니다!';
         } else {
+          if (beastRaid) {
+            state.activeIncident.repelled = false;
+            state.activeIncident.targetIds = [fighter.id];
+          }
           var critDmg = Math.max(34, (eff.failDamage || 22) + 12);
           fighter.health -= critDmg;
           fighter.lastDamageCause = picked.title + ' 치명상';
@@ -3444,7 +3788,24 @@
           state.activeIncident.summary = fighter.name + '이(가) ' + picked.title + '과 맞서다 치명상을 입었습니다!';
         }
       } else {
-        dmgTargets = alive.slice(0, eff.failTargets || 1);
+        var colonyAlive = alive.filter(function (v) { return v.tribe !== TRIBE_TYPES.REBEL_TRIBE; });
+        var zonePool = colonyAlive.filter(function (v) { return v.zone === state.activeIncident.zone; });
+        var restPool = colonyAlive.filter(function (v) { return v.zone !== state.activeIncident.zone; });
+        function pickShuffled(arr) {
+          var copy = arr.slice();
+          for (var si = copy.length - 1; si > 0; si--) {
+            var sj = Math.floor(rng() * (si + 1));
+            var tmp = copy[si]; copy[si] = copy[sj]; copy[sj] = tmp;
+          }
+          return copy;
+        }
+        var targetOrdered = pickShuffled(zonePool).concat(pickShuffled(restPool));
+        if (targetOrdered.length === 0) targetOrdered = pickShuffled(alive);
+        dmgTargets = targetOrdered.slice(0, eff.failTargets || 1);
+        if (beastRaid) {
+          state.activeIncident.repelled = false;
+          state.activeIncident.targetIds = dmgTargets.map(function (t) { return t.id; });
+        }
         for (var dt = 0; dt < dmgTargets.length; dt++) {
           dmgTargets[dt].health -= eff.failDamage || 15;
           dmgTargets[dt].lastDamageCause = picked.title;
@@ -3453,6 +3814,10 @@
           }
         }
         state.activeIncident.summary = picked.title + ' 피해 발생!';
+      }
+      if (beastRaid && !state.activeIncident.repelled) {
+        state.activeIncident.daysLeft = Math.max(2, state.activeIncident.daysLeft || 1);
+        state.activeIncident.zone = state.mainCampZone;
       }
       if (picked.id === 'inc_tiger_hunt') {
         var tigerWon = state.activeIncident.summary.indexOf('격퇴') !== -1 || state.activeIncident.summary.indexOf('때려잡') !== -1;
@@ -3466,8 +3831,8 @@
           else { applyStressDelta(participants[tp], 8, 1); participants[tp].ideology = clamp(participants[tp].ideology - 5, -100, 100); }
         }
         if (tigerWon) {
-          state.resources.food += Spec.vNext.tigerRaid.winFood;
-          state.resources.hide += Spec.vNext.tigerRaid.winHide;
+          addResource(state, 'food', Spec.vNext.tigerRaid.winFood);
+          addResource(state, 'hide', Spec.vNext.tigerRaid.winHide);
           state.prestige = (state.prestige || 0) + Spec.vNext.tigerRaid.winPrestige;
         }
         addLog(state, 'TIGER_HUNT', '🐅 호랑이 사냥이 끝났습니다. 섬의 기억이 갈렸습니다.', state.activeIncident.zone);
@@ -4401,6 +4766,7 @@
     var regimeSpec = Spec.regimes[state.regime];
 
     checkAndAdvanceCivStage(state);
+    syncStorageUnlocks(state);
     autoAssignRoles(state, rng);
 
     if (state.regime === REGIME_TYPES.REPUBLIC && state.day >= state.nextElectionDay) {
@@ -4568,7 +4934,7 @@
           wv.activity = 'FORAGE_FOOD';
           wv.hunger = clamp(wv.hunger - 22, 0, 100);
           wv.starvingDays = 0;
-          state.resources.food += 2.2;
+          addResource(state, 'food', 2.2);
           wv.health = clamp(wv.health + 6, -wv.stats.willpower, 100);
           if (wv.health <= 35 && state.resources.herb >= 1) {
             state.resources.herb -= 1;
@@ -4581,7 +4947,7 @@
           wv.zone = state.mainCampZone;
           wv.activity = 'FETCH_WATER';
           wv.thirst = clamp(wv.thirst - 24, 0, 100);
-          state.resources.water += 2.5;
+          addResource(state, 'water', 2.5);
           wv.health = clamp(wv.health + 6, -wv.stats.willpower, 100);
           wv.fatigue = clamp(wv.fatigue + 4, 0, 100);
           continue;
@@ -4684,21 +5050,48 @@
       var ecoForageMult = (state.ecosystem && state.ecosystem.forage < 30 && !state.ecosystem.marineFishingActive && !state.ecosystem.irrigationActive) ? 0.65 : 1.0;
       var ecoForestMult = (state.ecosystem && state.ecosystem.forest < 30) ? 0.72 : 1.0;
       var purityWorkMult = (state.hygiene && state.hygiene.waterPurity < 45) ? 0.85 : 1.0;
+      var primaryResMap = {
+        FORAGER: 'food',
+        WATER_BEARER: 'water',
+        WOODCUTTER: 'wood',
+        MINER: 'stone'
+      };
+      var primaryKey = primaryResMap[effectiveRole] || null;
+      if (primaryKey && (state.resources[primaryKey] || 0) >= getStorageCapacity(state, primaryKey)) {
+        if (getMostDamagedStorage(state) && repairDamagedStorages(state, wv)) {
+          wv.fatigue = clamp(wv.fatigue + Spec.survival.fatigueGainPerWork * 0.75 * getTraitMult(wv, 'fatigueGainMult', 1.0), 0, 100);
+          wv.activity = 'REPAIR_STORAGE';
+        } else if (dir === WORK_DIRECTIVES.AUTO && wv.fatigue < 55) {
+          addTechWork(state, state.priorityBranch, 0.35 * (1 + wv.stats.dexterity * 0.05) * workMult);
+          wv.fatigue = clamp(wv.fatigue + Spec.survival.fatigueGainPerWork * 0.55 * getTraitMult(wv, 'fatigueGainMult', 1.0), 0, 100);
+          wv.activity = 'STORAGE_FULL';
+        } else {
+          wv.fatigue = clamp(wv.fatigue - 8, 0, 100);
+          wv.activity = 'STORAGE_FULL';
+        }
+        continue;
+      }
       if (out.food) {
-        state.resources.food += out.food * (1 + wv.stats.dexterity * 0.06) * harvestMult * palaceFoodWaterBonus * techGatherBonus * workMult * ecoForageMult * purityWorkMult * getEquipMult(wv, 'foodMult') * getTraitMult(wv, 'gatherMult', 1.0);
+        addResource(state, 'food', out.food * (1 + wv.stats.dexterity * 0.06) * harvestMult * palaceFoodWaterBonus * techGatherBonus * workMult * ecoForageMult * purityWorkMult * getEquipMult(wv, 'foodMult') * getTraitMult(wv, 'gatherMult', 1.0));
         if (state.ecosystem) state.ecosystem.forage = clamp(state.ecosystem.forage - ((Spec.vNext4 && Spec.vNext4.ecosystem.depletionHarvestCost.forage) || 1.2) * 0.45, 0, 100);
       }
-      if (out.water) state.resources.water += out.water * (1 + wv.stats.dexterity * 0.06) * harvestMult * palaceFoodWaterBonus * weather.waterYieldMult * workMult * purityWorkMult * getEquipMult(wv, 'waterMult');
+      if (out.water) addResource(state, 'water', out.water * (1 + wv.stats.dexterity * 0.06) * harvestMult * palaceFoodWaterBonus * weather.waterYieldMult * workMult * purityWorkMult * getEquipMult(wv, 'waterMult'));
       if (out.wood) {
-        state.resources.wood += out.wood * (1 + wv.stats.strength * 0.06) * techGatherBonus * workMult * ecoForestMult * getEquipMult(wv, 'woodMult');
+        addResource(state, 'wood', out.wood * (1 + wv.stats.strength * 0.06) * techGatherBonus * workMult * ecoForestMult * getEquipMult(wv, 'woodMult'));
         if (state.ecosystem) state.ecosystem.forest = clamp(state.ecosystem.forest - ((Spec.vNext4 && Spec.vNext4.ecosystem.depletionHarvestCost.wood) || 1.2) * 0.45, 0, 100);
       }
-      if (out.stone) state.resources.stone += out.stone * (1 + wv.stats.strength * 0.06) * techGatherBonus * workMult * getEquipMult(wv, 'stoneMult');
-      if (out.fiber) state.resources.fiber += out.fiber * workMult;
-      if (out.herb) state.resources.herb += out.herb * workMult;
-      if (out.hide) state.resources.hide += out.hide * workMult;
+      if (out.stone) addResource(state, 'stone', out.stone * (1 + wv.stats.strength * 0.06) * techGatherBonus * workMult * getEquipMult(wv, 'stoneMult'));
+      if (out.fiber) addResource(state, 'fiber', out.fiber * workMult);
+      if (out.herb) addResource(state, 'herb', out.herb * workMult);
+      if (out.hide) addResource(state, 'hide', out.hide * workMult);
+      var repairedThisTurn = false;
       if (out.techWork) {
-        addTechWork(state, state.priorityBranch, out.techWork * (1 + wv.stats.dexterity * 0.07) * workMult);
+        if (effectiveRole === ROLE_TYPES.BUILDER && getMostDamagedStorage(state)) {
+          repairedThisTurn = repairDamagedStorages(state, wv);
+          addTechWork(state, state.priorityBranch, out.techWork * 0.5 * (1 + wv.stats.dexterity * 0.07) * workMult);
+        } else {
+          addTechWork(state, state.priorityBranch, out.techWork * (1 + wv.stats.dexterity * 0.07) * workMult);
+        }
       }
       var cpGainCfg = (Spec.crafting && Spec.crafting.craftPower) || { crafterDailyGain: 6.5, helperDailyGain: 0.7 };
       var cpGain = effectiveRole === ROLE_TYPES.CRAFTER
@@ -4710,17 +5103,21 @@
       wv.fatigue = clamp(wv.fatigue + Spec.survival.fatigueGainPerWork * getTraitMult(wv, 'fatigueGainMult', 1.0), 0, 100);
       tryAutonomousCrafting(state, wv, rng);
       if (wv.activity !== 'CRAFT') {
-        var roleActivityMap = {
-          FORAGER: 'FORAGE_FOOD',
-          WATER_BEARER: 'FETCH_WATER',
-          WOODCUTTER: 'CHOP_WOOD',
-          MINER: 'MINE_STONE',
-          BUILDER: 'BUILD_TECH',
-          CRAFTER: 'CRAFT_ITEM',
-          PEACEKEEPER: 'PATROL',
-          UNASSIGNED: 'IDLE'
-        };
-        wv.activity = roleActivityMap[effectiveRole] || 'WORK';
+        if (repairedThisTurn) {
+          wv.activity = 'REPAIR_STORAGE';
+        } else {
+          var roleActivityMap = {
+            FORAGER: 'FORAGE_FOOD',
+            WATER_BEARER: 'FETCH_WATER',
+            WOODCUTTER: 'CHOP_WOOD',
+            MINER: 'MINE_STONE',
+            BUILDER: 'BUILD_TECH',
+            CRAFTER: 'CRAFT_ITEM',
+            PEACEKEEPER: 'PATROL',
+            UNASSIGNED: 'IDLE'
+          };
+          wv.activity = roleActivityMap[effectiveRole] || 'WORK';
+        }
       }
     }
 
@@ -5512,6 +5909,10 @@
     getRegimeCharisma: getRegimeCharisma,
     recordThought: recordThought,
     isRadicalizedRebel: isRadicalizedRebel,
-    handleDefectorReturnRequest: handleDefectorReturnRequest
+    handleDefectorReturnRequest: handleDefectorReturnRequest,
+    getStorageCapacity: getStorageCapacity,
+    getStorageCapacities: getStorageCapacities,
+    addResource: addResource,
+    resolveTyphoonDestruction: resolveTyphoonDestruction
   });
 });

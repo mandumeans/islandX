@@ -622,7 +622,7 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   const rng = Engine.createRng(24001);
   let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
   s.civStage = Types.CIVILIZATION_STAGES.FACTION_ERA;
-  s.resources.food = 250; s.resources.water = 250; s.resources.wood = 80; s.campfire = 80;
+  s.resources.food = 250; s.resources.water = 250; s.resources.wood = 40; s.campfire = 80;
   // (a) 온건 반항(stress 85, faith 16, 1명)은 COLONY 유지 + 비과격화 + 단독 전면전 금지
   const mild = s.villagers[0];
   mild.role = ROLE_TYPES.WOODCUTTER;
@@ -874,4 +874,147 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   console.log('[PASS] 23. v2.8 (pity timer incident guarantee, tech agenda era gate, unilateral overrule backlash)');
 }
 
-console.log('\nALL 23 ENGINE UNIT TESTS PASSED!');
+// 24. v2.9: 능동형 멧돼지 습격 메타데이터 & 미격퇴 시 2일차 캠프 추격/격퇴
+{
+  const rng = Engine.createRng(29001);
+  let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
+  s.resources.food = 250; s.resources.water = 250; s.resources.wood = 80; s.campfire = 80;
+  s.weapons = 0; s.resources.weapons = 0;
+  s.day = 10;
+  s.lastIncidentDay = 0;
+  // 모든 주민을 비전투·약체로 만들어 1일차 미격퇴 유도
+  for (const v of s.villagers) {
+    v.role = ROLE_TYPES.FORAGER;
+    v.stats.strength = 4;
+    v.traits = [];
+    v.disposition = Types.DISPOSITION_TYPES.CONFORMIST;
+    v.zone = ZONES.FOREST;
+  }
+  s = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
+  // 강제 시나리오로 미격퇴 멧돼지 습격 상태 검증 (결정론적 2일차 resolveOngoingBeastProwl 확인)
+  s.nextVoteDay = 99;
+  s.activeVote = null;
+  s.phase = GAME_PHASES.PLAYING;
+  s.activeIncident = {
+    id: 'inc_wild_boar_raid',
+    title: '광폭한 멧돼지 습격',
+    category: 'WILDLIFE',
+    severity: 'MEDIUM',
+    zone: s.mainCampZone,
+    dayStarted: s.day,
+    daysLeft: 2,
+    summary: '광폭한 멧돼지 습격 피해 발생!',
+    isBeastRaid: true,
+    combatCheck: 42,
+    failDamage: 22,
+    targetIds: [s.villagers[0].id],
+    defenderIds: [],
+    repelled: false
+  };
+  s.lastIncidentDay = s.day;
+  const hpSumBefore = s.villagers.reduce((acc, v) => acc + v.health, 0);
+  const sChase = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, Engine.createRng(29002));
+  assert(sChase.activeIncident && sChase.activeIncident.isBeastRaid === true, 'Unrepelled boar must persist on day 2');
+  assert.strictEqual(sChase.activeIncident.repelled, false, 'Unarmed camp must fail to repel chasing boar');
+  assert(sChase.logs.some(l => l.message.includes('추격')), 'Day-2 pursuit log must be recorded (phase=' + sChase.phase + ', day=' + sChase.day + ', summary=' + sChase.activeIncident.summary + ')');
+  const hpSumAfter = sChase.villagers.reduce((acc, v) => acc + v.health, 0);
+  assert(hpSumAfter < hpSumBefore || sChase.activeIncident.targetIds.length > 0, 'Day-2 boar pursuit must target/damage a villager');
+
+  // 이제 보안관+무기를 배치하면 2일차 추격 멧돼지를 격퇴하고 다음 틱에 정리됨
+  s.resources.weapons = 5;
+  s.villagers[0].role = ROLE_TYPES.PEACEKEEPER;
+  s.villagers[0].stats.strength = 18;
+  s.villagers[0].lifeStage = Types.LIFE_STAGES.ADULT;
+  s.villagers[0].faction = Types.FACTION_TYPES.LOYALIST;
+  s.villagers[0].tribe = Types.TRIBE_TYPES.COLONY;
+  const sRepel = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, Engine.createRng(29003));
+  assert(sRepel.activeIncident && sRepel.activeIncident.repelled === true, 'Armed peacekeeper must repel day-2 chasing boar');
+  assert(sRepel.logs.some(l => l.message.includes('몰아냈습니다')), 'Repel skirmish log must be recorded');
+  const sCleared = Engine.dispatch(sRepel, { type: ACTION_TYPES.TICK }, Engine.createRng(29004));
+  assert(!sCleared.activeIncident || sCleared.activeIncident.dayStarted !== s.activeIncident.dayStarted, 'Repelled boar incident must clear on next tick');
+  console.log('[PASS] 24. v2.9 (active wild boar raid metadata, day-2 camp pursuit, peacekeeper repel)');
+}
+
+// 25. v2.10: 물리 저장소 한도 엄격 제한 & 광장 해금 시 저장소 증설
+{
+  const rng = Engine.createRng(30001);
+  let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
+  const initFoodCap = Engine.getStorageCapacity(s, 'food');
+  const initWaterCap = Engine.getStorageCapacity(s, 'water');
+  const initWoodCap = Engine.getStorageCapacity(s, 'wood');
+  assert.strictEqual(initFoodCap, 75, 'Initial COAST food cap should be 75');
+  assert.strictEqual(initWaterCap, 75, 'Initial COAST water cap should be 75');
+  assert.strictEqual(initWoodCap, 70, 'Initial COAST wood cap should be 70');
+
+  Engine.addResource(s, 'food', 500);
+  Engine.addResource(s, 'water', 500);
+  Engine.addResource(s, 'wood', 500);
+  assert.strictEqual(s.resources.food, 75, 'Food must stop filling at storage cap');
+  assert.strictEqual(s.resources.water, 75, 'Water must stop filling at storage cap');
+  assert.strictEqual(s.resources.wood, 70, 'Wood must stop filling at storage cap');
+  const overflow = Engine.addResource(s, 'wood', 15);
+  assert.strictEqual(overflow, 0, 'Full storage must accept 0 additional wood');
+
+  // 광장 해금 -> 신규 저장소 완공 및 저장 한도 확장
+  s.unlockedZones.push(ZONES.PLAZA);
+  s.day = 12;
+  s.nextVoteDay = 99;
+  s.resources.food = 75;
+  s.resources.water = 75;
+  s = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
+  assert.strictEqual(Engine.getStorageCapacity(s, 'food'), 170, 'Plaza unlock should expand food cap to 170');
+  assert.strictEqual(Engine.getStorageCapacity(s, 'water'), 170, 'Plaza unlock should expand water cap to 170');
+  assert.strictEqual(Engine.getStorageCapacity(s, 'wood'), 160, 'Plaza unlock should expand wood cap to 160');
+  console.log('[PASS] 25. v2.10 (storage hard caps & PLAZA storage expansion)');
+}
+
+// 26. v2.10: 태풍 저장소 파괴·저장 자원 소실·건축가 자동 복구
+{
+  const rng = Engine.createRng(30002);
+  let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
+  s.resources.food = 75;
+  s.resources.water = 75;
+  s.resources.wood = 70;
+  s.resources.stone = 20;
+  s.resources.fiber = 30;
+  s.resources.herb = 20;
+  s.resources.hide = 20;
+  s.resources.weapons = 5;
+  s.activeWeather = Types.WEATHER_TYPES.TYPHOON;
+  s.weatherDaysLeft = 2;
+
+  const beforeSum = s.resources.food + s.resources.water + s.resources.wood + s.resources.stone + s.resources.fiber + s.resources.herb + s.resources.hide + s.resources.weapons;
+  const strikes = Engine.resolveTyphoonDestruction(s, rng, false);
+  assert(strikes.length >= 1, 'Typhoon must strike at least one built storage');
+  assert(s.activeIncident && Array.isArray(s.activeIncident.typhoonStrikes) && s.activeIncident.typhoonStrikes.length >= 1, 'typhoonStrikes must be recorded');
+  const afterSum = s.resources.food + s.resources.water + s.resources.wood + s.resources.stone + s.resources.fiber + s.resources.herb + s.resources.hide + s.resources.weapons;
+  assert(afterSum < beforeSum, 'Typhoon must destroy stored resources inside struck storage(s)');
+  const damaged = s.storages.find(st => st.built && st.hp < st.maxHp);
+  assert(damaged, 'At least one built storage must have reduced HP after typhoon');
+  const hpAfterTyphoon = damaged.hp;
+
+  // 건설가 배치 후 틱 진행 -> 파손 저장소 자동 복구
+  s.activeWeather = Types.WEATHER_TYPES.CLEAR;
+  s.weatherDaysLeft = 0;
+  s.activeIncident = null;
+  s.nextVoteDay = 99;
+  s.resources.food = 60;
+  s.resources.water = 60;
+  s.resources.wood = 30;
+  s.campfire = 85;
+  s.villagers.forEach(v => {
+    v.role = ROLE_TYPES.BUILDER;
+    v.fatigue = 10;
+    v.health = 100;
+    v.stress = 10;
+    v.hunger = 10;
+    v.thirst = 10;
+    v.workDirective = Types.WORK_DIRECTIVES.WORK;
+  });
+  s = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
+  const repaired = s.storages.find(st => st.id === damaged.id);
+  assert(repaired.hp > hpAfterTyphoon, 'Builders must repair typhoon-damaged storage (' + hpAfterTyphoon + ' -> ' + repaired.hp + ')');
+  console.log('[PASS] 26. v2.10 (typhoon destroys storage & stored resources, builder auto-repair)');
+}
+
+console.log('\nALL 26 ENGINE UNIT TESTS PASSED!');

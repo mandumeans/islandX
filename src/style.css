@@ -370,6 +370,32 @@ html, body {
   display: inline-flex;
 }
 
+.res-cap {
+  font-size: 9.5px;
+  opacity: 0.62;
+  font-weight: 600;
+  margin-left: 1px;
+}
+
+.res-pill.res-full {
+  border: 1px solid rgba(244, 162, 97, 0.85);
+  background: rgba(231, 111, 81, 0.28);
+  color: #ffe3bd;
+}
+
+.res-pill.res-full .res-cap {
+  opacity: 1;
+  color: #ffd166;
+}
+
+.badge-warn {
+  background: rgba(230, 57, 70, 0.28);
+  border-color: rgba(230, 57, 70, 0.72);
+  color: #ffd6d9;
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
 .hud-btn {
   appearance: none;
   border: 1px solid rgba(255, 248, 232, 0.2);
@@ -1755,6 +1781,10 @@ dialog.modal-work {
 
   .res-strip:not(.expanded) .res-extra {
     display: none;
+  }
+
+  .res-cap {
+    font-size: 8.5px;
   }
 
   #btn-mobile-rotate,
