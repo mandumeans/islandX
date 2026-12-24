@@ -2857,6 +2857,61 @@
       });
     }
 
+    function copyTextToClipboard(text) {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        return navigator.clipboard.writeText(text).catch(function () {
+          return fallbackCopyText(text);
+        });
+      }
+      return fallbackCopyText(text);
+    }
+
+    function fallbackCopyText(text) {
+      return new Promise(function (resolve) {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        } catch (e) {}
+        resolve();
+      });
+    }
+
+    function flashBtn(btn, msg) {
+      if (!btn) return;
+      if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent;
+      btn.textContent = msg;
+      setTimeout(function () { btn.textContent = btn.dataset.origLabel; }, 2000);
+    }
+
+    function buildCompactIssueBody(st, seed, curRunId) {
+      var full = buildAnalysisReportText(st, seed, curRunId);
+      var parts = full.split('[전체 연대기');
+      var head = (parts[0] || '').trim();
+      var chronLines = parts[1] ? parts[1].split('\n').slice(1).filter(function (l) {
+        return l && !/\[(IMMUNITY|CONTAGION|DEBATE|CRUSH|LOVE)\]/.test(l);
+      }) : [];
+      var tail = chronLines.slice(-25).join('\n');
+      var body = '### 플레이 로그 요약 (`' + curRunId + '`)\n\n```\n' + head.slice(0, 2200) + '\n```\n\n';
+      if (tail) body += '#### 주요 사건 (최근 25건)\n```\n' + tail.slice(0, 1400) + '\n```\n';
+      return body.slice(0, 3800);
+    }
+
+    if ($('btn-live-log-copy')) {
+      $('btn-live-log-copy').addEventListener('click', function () {
+        Audio.playClick();
+        var btn = $('btn-live-log-copy');
+        copyTextToClipboard(buildAnalysisReportText(state, rngSeed, runId)).then(function () {
+          flashBtn(btn, '복사됨 ✓');
+        });
+      });
+    }
+
     $('btn-live-log-export').addEventListener('click', function () {
       Audio.unlock();
       Audio.playClick();
@@ -3307,6 +3362,43 @@
       Audio.playGodPower();
       dispatchAndSync({ type: ACTION_TYPES.CONTINUE_ENDLESS, payload: { departEscapists: true } });
     });
+
+    if ($('btn-ending-copy')) {
+      $('btn-ending-copy').addEventListener('click', function () {
+        Audio.playClick();
+        var btn = $('btn-ending-copy');
+        copyTextToClipboard(buildAnalysisReportText(state, rngSeed, runId)).then(function () {
+          flashBtn(btn, '복사됨 ✓');
+        });
+      });
+    }
+
+    if ($('btn-ending-share')) {
+      $('btn-ending-share').addEventListener('click', function () {
+        Audio.playClick();
+        var btn = $('btn-ending-share');
+        var report = buildAnalysisReportText(state, rngSeed, runId);
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+          navigator.share({ title: 'islandX 플레이 로그 (' + runId + ')', text: report }).catch(function () {});
+        } else {
+          copyTextToClipboard(report).then(function () { flashBtn(btn, '복사됨 ✓'); });
+        }
+      });
+    }
+
+    if ($('btn-ending-gh-issue')) {
+      $('btn-ending-gh-issue').addEventListener('click', function () {
+        Audio.playClick();
+        var btn = $('btn-ending-gh-issue');
+        var full = buildAnalysisReportText(state, rngSeed, runId);
+        copyTextToClipboard(full);
+        var title = '[PlayLog] ' + runId + ' · ' + state.regime + ' · D' + state.day + ' · ' + (state.ending || '진행중');
+        var body = buildCompactIssueBody(state, rngSeed, runId);
+        var url = 'https://github.com/mandumeans/islandX/issues/new?title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body);
+        window.open(url, '_blank', 'noopener');
+        flashBtn(btn, 'Issue 열림 ✓');
+      });
+    }
 
     $('btn-ending-export').addEventListener('click', function () {
       Audio.playClick();

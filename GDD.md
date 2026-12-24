@@ -1,6 +1,6 @@
-# islandX 세부 기획서 (v2.4)
+# islandX 세부 기획서 (v2.8)
 
-> **기준 문서**: 본 문서는 [`GDD_draft.md`](GDD_draft.md) 및 `requests/` 폴더의 vNext 1~4 요구사항 명세([`vnext`](requests/20261223_island_x_vnext.md), [`vnext2`](requests/20261223_island_x_vnext2.md), [`vnext3`](requests/20261223_island_x_vnext3.md), [`vnext4`](requests/20261223_island_x_vnext4.md))와 실플레이 로그 기반 v2.4 밸런스/UX 패치를 통합한 공식 세부 기획서(v2.4)입니다.
+> **기준 문서**: 본 문서는 [`GDD_draft.md`](GDD_draft.md) 및 `requests/` 폴더의 vNext 1~4 요구사항 명세([`vnext`](requests/20261223_island_x_vnext.md), [`vnext2`](requests/20261223_island_x_vnext2.md), [`vnext3`](requests/20261223_island_x_vnext3.md), [`vnext4`](requests/20261223_island_x_vnext4.md))와 실플레이 로그 기반 v2.8 밸런스/UX 패치를 통합한 공식 세부 기획서(v2.8)입니다.
 > **단일 수치 원천(SSOT)**: [`game-spec.json`](game-spec.json) / 타입·불변조건 계약: [`src/types.js`](src/types.js) / 브라우저 Zero-CORS 래퍼: [`src/spec-data.js`](src/spec-data.js)
 
 ---
@@ -302,3 +302,9 @@
 * **v2.7 (2026-12-24)**:
   * 모바일 화면 크기·확대/축소 개선: `Phaser.Scale.RESIZE` + `100dvh` 전체 화면 반응형 뷰포트, **2손가락 핀치 줌(`maxZoom: 2.4`)**, 모바일 초기 줌(`1.15x`) 적용.
   * **모바일 전용** 전체화면(`⛶`, Fullscreen API + 미지원 브라우저 몰입 폴백) 및 화면 회전(`⟳`, Screen Orientation API + 안내 폴백) 버튼 추가.
+* **v2.8 (2026-12-24)**:
+  * **왕궁 조기 완공 방지 & 시대 게이트**: 테크 필수 의제(`agenda_palace_tax`/`agenda_raft_requisition`=`FACTION_ERA`, `agenda_final_mobilization`=`CLIMAX_ORDER`)에 시대 게이트를 적용하고, 왕궁 2~4단계 석재 비용·작업량을 상향(`workRequired: 90/115/135`).
+  * **AI 스토리텔러 Pity Timer**: 사건 미발생 `8일+` 확률 가속, **`11일` 확정 발동**으로 무풍지대 해소; 후반·왕궁 2단계+에서는 `HIGH`/`CRITICAL` 사건 가중치 상향.
+  * **왕궁 정치 반발 & 사보타주**: 왕궁 2단계+ 완공/진행 시 탈출파·반항파 일일 긴장·불만 상승 및 고스트레스 반발 사보타주(`workProgress -12`).
+  * **독재정/공화정 다수결 묵살 반발**: 가중 표결로 과반 인원의 반대를 꺾고 가결 시 반대파 추가 스트레스·신앙 하락(`'독재자/의회의 일방적 강행'`).
+  * **GitHub Pages 로그 수집 편의**: 엔딩/로그 창에 원클릭 **`[로그 복사]`**, 모바일 **`[공유]`**, **`[GitHub 기록]`(Issue 생성 URL 연동)** 버튼 추가.

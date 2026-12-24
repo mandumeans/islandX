@@ -125,8 +125,8 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
     if (s.phase === GAME_PHASES.ENDED) break;
   }
   assert(sawResistance, 'Tyrant overrides should trigger RESISTANCE');
-  assert(sawCivilWar || s.ending === ENDING_TYPES.ENDING_REBEL_REVOLUTION, 'RESISTANCE should escalate to CIVIL_WAR or ENDING_REBEL_REVOLUTION');
-  console.log('[PASS] 4. Tyrant escalation (RESISTANCE -> ' + (sawCivilWar ? 'CIVIL_WAR' : 'REBEL_REVOLUTION') + ', ended=' + String(s.ending) + ', day=' + s.day + ')');
+  assert(sawCivilWar || s.ending === ENDING_TYPES.ENDING_REBEL_REVOLUTION || s.ending === ENDING_TYPES.ENDING_CIVIL_WAR_COLLAPSE, 'RESISTANCE should escalate to CIVIL_WAR or collapse/revolution ending');
+  console.log('[PASS] 4. Tyrant escalation (RESISTANCE -> ' + (sawCivilWar ? 'CIVIL_WAR' : String(s.ending)) + ', ended=' + String(s.ending) + ', day=' + s.day + ')');
 }
 
 // 5. 뗏목/왕궁 의제 게이트 차단 검증 + 엔딩 & 무한 관찰 모드(day > 120)
@@ -822,4 +822,56 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   console.log('[PASS] 22. Isolated REBEL_TRIBE does not drive COLONY madness or contagion');
 }
 
-console.log('\nALL 22 ENGINE UNIT TESTS PASSED!');
+// 23. v2.8: AI 스토리텔러 Pity Timer 확정 사건 + 테크 의제 시대 게이트 + 독재 일방적 강행 반발
+{
+  // (a) Pity Timer: 11일 이상 무풍지대 방지
+  const rngA = Engine.createRng(28001);
+  let sA = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rngA);
+  sA.day = 6;
+  sA.lastIncidentDay = 0;
+  sA.resources.food = 250; sA.resources.water = 250; sA.resources.wood = 80; sA.campfire = 80;
+  let sawInc = false;
+  for (let t = 0; t < 6; t++) {
+    sA = Engine.dispatch(sA, { type: ACTION_TYPES.TICK }, rngA);
+    if (sA.lastIncidentDay > 0) { sawInc = true; break; }
+    if (sA.activeVote) sA = Engine.dispatch(sA, { type: ACTION_TYPES.RESOLVE_VOTE, payload: { optionId: sA.activeVote.winningOptionId } }, rngA);
+    if (sA.phase === GAME_PHASES.PAUSED_BIRTH) sA = Engine.dispatch(sA, { type: ACTION_TYPES.RESOLVE_BIRTH, payload: { name: '검증', selectedTraitIds: [] } }, rngA);
+  }
+  assert.strictEqual(sawInc, true, 'Pity timer must guarantee an incident by maxCalmDays (11)');
+
+  // (b) 시대 게이트: SETTLEMENT_FORK에서 FACTION_ERA 필수 의제(agenda_palace_tax) 조기 상정 차단
+  const rngB = Engine.createRng(28002);
+  let sB = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rngB);
+  sB.priorityBranch = TECH_BRANCHES.PALACE;
+  sB.tech.PALACE.stage = 2;
+  sB.civStage = Types.CIVILIZATION_STAGES.SETTLEMENT_FORK;
+  sB.passedAgendaOptions = { agenda_branch_priority: 'prioritize_palace' };
+  sB.nextVoteDay = 1;
+  sB.day = 1;
+  sB.resources.food = 250; sB.resources.water = 250; sB.resources.wood = 80; sB.campfire = 80;
+  sB = Engine.dispatch(sB, { type: ACTION_TYPES.TICK }, rngB);
+  assert(!sB.activeVote || sB.activeVote.agendaId !== 'agenda_palace_tax', 'agenda_palace_tax must not open before FACTION_ERA');
+
+  // (c) 독재정 가중 표결로 과반 인원 반대 묵살 시 '독재자의 일방적 강행' 기록
+  const rngC = Engine.createRng(28003);
+  let sC = Engine.createInitialState(REGIME_TYPES.AUTOCRACY, rngC);
+  const leaderId = sC.leaderId;
+  const losers = sC.villagers.filter(v => v.id !== leaderId).map(v => v.id);
+  sC.activeVote = {
+    agendaId: 'agenda_palace_tax',
+    title: '왕궁 건축 공물제',
+    description: '테스트',
+    winningOptionId: 'enact_tax',
+    tallies: [
+      { optionId: 'enact_tax', weight: 10, voterIds: [leaderId], voters: [] },
+      { optionId: 'cancel_tax', weight: losers.length, voterIds: losers, voters: [] }
+    ]
+  };
+  sC.phase = GAME_PHASES.PAUSED_VOTE;
+  sC = Engine.dispatch(sC, { type: ACTION_TYPES.RESOLVE_VOTE, payload: { optionId: 'enact_tax' } }, rngC);
+  const overruled = sC.villagers.find(v => v.id === losers[0]);
+  assert.strictEqual(overruled.lastGrievance, '독재자의 일방적 강행', 'Overruled majority must receive 독재자의 일방적 강행 grievance');
+  console.log('[PASS] 23. v2.8 (pity timer incident guarantee, tech agenda era gate, unilateral overrule backlash)');
+}
+
+console.log('\nALL 23 ENGINE UNIT TESTS PASSED!');

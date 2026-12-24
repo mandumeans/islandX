@@ -1350,7 +1350,9 @@
     "tyrannyExtraFaithLossPerStack": 4,
     "agendaCooldownDays": 16,
     "repeatPenaltyWeight": 0.2,
-    "monogamyRejectCooldownDays": 28
+    "monogamyRejectCooldownDays": 28,
+    "unilateralMajorityStress": 6,
+    "unilateralMajorityFaithLoss": 5
   },
   "civilizationStages": {
     "SURVIVAL_DAWN": {
@@ -2810,17 +2812,18 @@
           "stage": 2,
           "name": "석재 방벽과 계단식 농장",
           "cost": {
-            "wood": 25,
-            "stone": 45
+            "wood": 30,
+            "stone": 60
           },
-          "workRequired": 65,
+          "workRequired": 90,
           "requiredAgendaId": "agenda_branch_priority",
           "requiredOptionId": "prioritize_palace",
           "requiredAgendaLabel": "문명의 방향: 왕궁 정착 최우선",
           "effects": {
             "foodWaterBonus": 0.25,
             "defenseBonus": 0.2,
-            "escapistStress": 8
+            "escapistStress": 14,
+            "rebelStress": 10
           },
           "description": "식량·식수 생산성과 방어력이 오르지만 탈출파가 반발합니다."
         },
@@ -2828,17 +2831,18 @@
           "stage": 3,
           "name": "권위의 홀과 섬의 법전",
           "cost": {
-            "wood": 30,
-            "stone": 55
+            "wood": 40,
+            "stone": 75
           },
-          "workRequired": 80,
+          "workRequired": 115,
           "requiredAgendaId": "agenda_palace_tax",
           "requiredOptionId": null,
           "requiredAgendaLabel": "왕궁 건축 공물제 발안",
           "effects": {
             "loyalistFaith": 10,
-            "escapistDailyStress": 2,
-            "rebelDailyStress": 2
+            "escapistDailyStress": 3,
+            "rebelDailyStress": 3,
+            "escapistStress": 10
           },
           "description": "질서와 권위가 확립되지만 탈출·반항 세력의 긴장이 커집니다."
         },
@@ -2846,11 +2850,11 @@
           "stage": 4,
           "name": "무인도 왕궁 완공",
           "cost": {
-            "wood": 40,
-            "stone": 70,
-            "food": 25
+            "wood": 55,
+            "stone": 95,
+            "food": 35
           },
-          "workRequired": 95,
+          "workRequired": 135,
           "requiredAgendaId": "agenda_final_mobilization",
           "requiredOptionId": null,
           "requiredAgendaLabel": "최후의 총동원령 발안",
@@ -3676,7 +3680,11 @@
     "minGapDays": 5,
     "baseDailyChance": 0.13,
     "endlessModeDailyChance": 0.15,
-    "defaultCooldownDays": 14
+    "defaultCooldownDays": 14,
+    "pityStartDays": 8,
+    "pityChancePerExtraDay": 0.18,
+    "maxCalmDays": 11,
+    "lateGameHighSeverityMult": 1.85
   },
   "incidents": [
     {

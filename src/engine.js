@@ -1064,6 +1064,19 @@
         var p = alive[vi];
         if (eff.settlerStress && p.faction === FACTION_TYPES.SETTLER) applyStressDelta(p, eff.settlerStress, 1.0);
         if (eff.escapistStress && p.faction === FACTION_TYPES.ESCAPIST) applyStressDelta(p, eff.escapistStress, 1.0);
+        if (eff.rebelStress && (p.disposition === DISPOSITION_TYPES.REBELLIOUS || p.faction === FACTION_TYPES.RESISTANCE)) {
+          applyStressDelta(p, eff.rebelStress, 1.0);
+        }
+        if (branchId === TECH_BRANCHES.PALACE && branchState.stage >= 2 && p.tribe !== TRIBE_TYPES.REBEL_TRIBE && p.lifeStage !== LIFE_STAGES.CHILD) {
+          if (p.faction === FACTION_TYPES.ESCAPIST || p.disposition === DISPOSITION_TYPES.ESCAPIST) {
+            p.ideology = clamp((p.ideology || 0) - 6, -100, 100);
+            p.faith = clamp(p.faith - 6, 0, 100);
+            p.lastGrievance = '왕궁 강행 반발';
+          } else if (p.disposition === DISPOSITION_TYPES.REBELLIOUS) {
+            p.faith = clamp(p.faith - 6, 0, 100);
+            p.lastGrievance = '왕궁 강행 반발';
+          }
+        }
         if (eff.loyalistFaith && p.faction === FACTION_TYPES.LOYALIST) p.faith = clamp(p.faith + eff.loyalistFaith, 0, 100);
       }
 
@@ -3246,13 +3259,22 @@
     if (state.day - state.lastIncidentDay < rules.minGapDays) return;
 
     var chance = state.endlessMode ? rules.endlessModeDailyChance : rules.baseDailyChance;
-    // 무한모드 저인구 시 표류자 합류 확률 보정
+    // 무한모드 저인구 시 표류자 합류 확률 보정 + AI 스토리텔러 Pity Timer
     var alive = getAliveVillagers(state);
-    chance = Math.min(0.35, chance * (1 + Math.max(0, alive.length - 8) * Spec.vNext.boarScaling.populationFactorPerVillager + Math.max(0, STAGE_ORDER.indexOf(state.civStage)) * Spec.vNext.boarScaling.settlementFactorPerStage));
+    var calmDays = state.day - state.lastIncidentDay;
+    chance = Math.min(0.45, chance * (1 + Math.max(0, alive.length - 8) * Spec.vNext.boarScaling.populationFactorPerVillager + Math.max(0, STAGE_ORDER.indexOf(state.civStage)) * Spec.vNext.boarScaling.settlementFactorPerStage));
+    var pityStart = rules.pityStartDays || 8;
+    var maxCalm = rules.maxCalmDays || 11;
+    if (calmDays >= pityStart) {
+      chance = Math.min(1.0, chance + (calmDays - pityStart + 1) * (rules.pityChancePerExtraDay || 0.18));
+    }
+    if (calmDays >= maxCalm) {
+      chance = 1.0;
+    }
     var rescueMax = (Spec.vNext4 && Spec.vNext4.castawaySystem && Spec.vNext4.castawaySystem.endlessRescueMaxCount) || 2;
     var lowPopRescue = state.endlessMode && alive.length <= Spec.endlessMode.castawayRescueMinPop && (state.endlessRescueCount || 0) < rescueMax;
     if (lowPopRescue) chance += Spec.endlessMode.castawayRescueChanceBonus;
-    if (rng() > chance) return;
+    if (chance < 1.0 && rng() > chance) return;
 
     var curStageIdx = STAGE_ORDER.indexOf(state.civStage);
     var candidates = [];
@@ -3280,7 +3302,26 @@
         }
       }
     }
-    if (!picked) picked = pickOne(rng, candidates);
+    if (!picked) {
+      var highMult = 1.0;
+      if (curStageIdx >= STAGE_ORDER.indexOf(CIVILIZATION_STAGES.FACTION_ERA)) {
+        highMult = rules.lateGameHighSeverityMult || 1.85;
+      } else if (state.tech && state.tech.PALACE && state.tech.PALACE.stage >= 2) {
+        highMult = 1.35;
+      }
+      var totalW = 0;
+      var cWeights = candidates.map(function (incObj) {
+        var w = (incObj.severity === 'HIGH' || incObj.severity === 'CRITICAL') ? highMult : 1.0;
+        totalW += w;
+        return w;
+      });
+      var roll = rng() * totalW;
+      picked = candidates[candidates.length - 1];
+      for (var cw = 0; cw < candidates.length; cw++) {
+        roll -= cWeights[cw];
+        if (roll <= 0) { picked = candidates[cw]; break; }
+      }
+    }
 
     state.lastIncidentDay = state.day;
     state.incidentCooldowns[picked.id] = state.day + rules.defaultCooldownDays;
@@ -4718,6 +4759,30 @@
 
     // vNext 4: 자원 신선도/부패·연쇄 반응, 생태계·1차 산업
     handlePreservationAndCascade(state, rng);
+
+    // v2.8: 왕궁 2단계+ 건설 강행 시 탈출파·반항파 일일 긴장 누적 및 사보타주
+    if (state.priorityBranch === TECH_BRANCHES.PALACE && state.tech.PALACE && state.tech.PALACE.stage >= 2 && !state.tech.PALACE.completed) {
+      var pStageNum = state.tech.PALACE.stage;
+      var pDailyStress = pStageNum >= 3 ? 3.0 : 1.5;
+      var pDailyFaith = pStageNum >= 3 ? 1.5 : 1.0;
+      var sabCandidates = [];
+      for (var pv = 0; pv < stillAlive.length; pv++) {
+        var pm = stillAlive[pv];
+        if (pm.tribe === TRIBE_TYPES.REBEL_TRIBE || pm.lifeStage === LIFE_STAGES.CHILD || pm.isFeral) continue;
+        if (pm.faction === FACTION_TYPES.ESCAPIST || pm.disposition === DISPOSITION_TYPES.ESCAPIST || pm.disposition === DISPOSITION_TYPES.REBELLIOUS || pm.faction === FACTION_TYPES.RESISTANCE) {
+          applyStressDelta(pm, pDailyStress, 1.0);
+          pm.faith = clamp(pm.faith - pDailyFaith, 0, 100);
+          if (pm.stress >= 45) pm.lastGrievance = '왕궁 강행 반발';
+          if (pm.stress >= 68) sabCandidates.push(pm);
+        }
+      }
+      if (sabCandidates.length > 0 && state.tech.PALACE.workProgress >= 20 && rng() < 0.08) {
+        var sab = pickOne(rng, sabCandidates);
+        state.tech.PALACE.workProgress = Math.max(0, state.tech.PALACE.workProgress - 12);
+        addLog(state, 'SABOTAGE', '🔥 ' + josa(sab.name, '이/가') + ' 왕궁 건설 현장에 반발해 공정을 방해했습니다! (-12)', ZONES.HIGHLAND);
+        recordThought(state, sab, 'THOUGHT', '이 돌덩이보다 바다로 떠날 길이 먼저다!', 'ANGRY');
+      }
+    }
     handleEcosystemAndPrimaryIndustry(state, rng);
 
     // 전염병 진행 및 확산
@@ -4814,8 +4879,11 @@
       if (!pickedAgenda && priTree && priState && !priState.completed) {
         var priStage = priTree.stages[priState.stage];
         if (priStage && priStage.requiredAgendaId && !isTechStageGateMet(state, priStage) && AGENDA_MAP[priStage.requiredAgendaId]) {
-          if ((state.agendaCooldowns[priStage.requiredAgendaId] || 0) <= state.day && (priState.stage >= 1 || priState.workProgress >= priStage.workRequired * 0.4)) {
-            pickedAgenda = AGENDA_MAP[priStage.requiredAgendaId];
+          var reqAg = AGENDA_MAP[priStage.requiredAgendaId];
+          var reqStageIdx = reqAg.stageGroup ? STAGE_ORDER.indexOf(reqAg.stageGroup) : 0;
+          var curStageIdxNow = STAGE_ORDER.indexOf(state.civStage);
+          if (curStageIdxNow >= reqStageIdx && (state.agendaCooldowns[priStage.requiredAgendaId] || 0) <= state.day && (priState.stage >= 1 || priState.workProgress >= priStage.workRequired * 0.4)) {
+            pickedAgenda = reqAg;
           }
         }
       }
@@ -5201,14 +5269,26 @@
           }
           addLog(next, 'OVERRIDE', '[강제 번복] ' + agenda.title + ' → ' + chosenOpt.label, next.mainCampZone);
         } else {
-          // 소수파 불만 누적
+          // 소수파 불만 누적 (+ 독재/공화정 가중 표결로 과반 인원의 뜻을 꺾었을 때 추가 반발)
+          var chosenHeadcount = chosenTally ? chosenTally.voterIds.length : 0;
+          var losingHeadcount = 0;
+          for (var hc = 0; hc < vote.tallies.length; hc++) {
+            if (vote.tallies[hc].optionId !== chosenOpt.id) losingHeadcount += vote.tallies[hc].voterIds.length;
+          }
+          var unilateralOverrule = (next.regime === REGIME_TYPES.AUTOCRACY || next.regime === REGIME_TYPES.REPUBLIC) && losingHeadcount > chosenHeadcount;
           for (var mt = 0; mt < vote.tallies.length; mt++) {
             if (vote.tallies[mt].optionId === chosenOpt.id) continue;
             for (var mv = 0; mv < vote.tallies[mt].voterIds.length; mv++) {
               var mp = getVillagerById(next, vote.tallies[mt].voterIds[mv]);
               if (!mp || !mp.alive) continue;
               applyStressDelta(mp, vr.minorityBaseStressGain * regimeSpec.minorityStressMult * agenda.controversy * getConflictIntensity(next), 1.0);
-              if (mp.stress >= 40) mp.lastGrievance = '투표 결과 불만';
+              if (unilateralOverrule) {
+                applyStressDelta(mp, (vr.unilateralMajorityStress || 6) * agenda.controversy, 1.0);
+                mp.faith = clamp(mp.faith - (vr.unilateralMajorityFaithLoss || 5) * agenda.controversy, 0, 100);
+                mp.lastGrievance = next.regime === REGIME_TYPES.AUTOCRACY ? '독재자의 일방적 강행' : '의회의 일방적 강행';
+              } else if (mp.stress >= 40) {
+                mp.lastGrievance = '투표 결과 불만';
+              }
             }
           }
           addLog(next, 'VOTE', '[투표 가결] ' + agenda.title + ' → ' + chosenOpt.label, next.mainCampZone);
