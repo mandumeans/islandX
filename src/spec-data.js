@@ -741,7 +741,7 @@
         "conflictsWith": [
           "WEAKLING"
         ],
-        "description": "힘 +5, 식량 소비 +20%",
+        "description": "힘 +5 · 식량소비 +20%",
         "rarity": "EPIC"
       },
       {
@@ -755,7 +755,7 @@
         "conflictsWith": [
           "HERCULEAN"
         ],
-        "description": "힘 -4, 피해 +20%",
+        "description": "힘 -4 · 피해 +20%",
         "rarity": "FLAW"
       },
       {
@@ -769,7 +769,7 @@
         "conflictsWith": [
           "CLUMSY"
         ],
-        "description": "솜씨 +5, 조합법 발견 확률 +30%",
+        "description": "솜씨 +5 · 조합 +30%",
         "rarity": "EPIC"
       },
       {
@@ -783,7 +783,7 @@
         "conflictsWith": [
           "NIMBLE_HANDS"
         ],
-        "description": "솜씨 -4, 제작 효율 -15%",
+        "description": "솜씨 -4 · 제작 -15%",
         "rarity": "FLAW"
       },
       {
@@ -797,7 +797,7 @@
         "conflictsWith": [
           "LONER"
         ],
-        "description": "매력 +5, 대인 관계 상승 +35%",
+        "description": "매력 +5 · 관계 +35%",
         "rarity": "EPIC"
       },
       {
@@ -812,7 +812,7 @@
           "SILVER_TONGUE",
           "PHILANDERER"
         ],
-        "description": "매력 -4, 대인 관계 상승 -30%",
+        "description": "매력 -4 · 관계 -30%",
         "rarity": "FLAW"
       },
       {
@@ -826,7 +826,7 @@
         "conflictsWith": [
           "FRAGILE_MIND"
         ],
-        "description": "정신력 +5, 스트레스 증가 -25%",
+        "description": "정신력 +5 · 스트레스 -25%",
         "rarity": "LEGENDARY"
       },
       {
@@ -840,7 +840,7 @@
         "conflictsWith": [
           "IRON_MIND"
         ],
-        "description": "정신력 -4, 스트레스 증가 +30%",
+        "description": "정신력 -4 · 스트레스 +30%",
         "rarity": "FLAW"
       },
       {
@@ -854,7 +854,7 @@
         "conflictsWith": [
           "HOSTILE"
         ],
-        "description": "매력 +3, 공동 작업 관계 상승 +50%",
+        "description": "매력 +3 · 협업관계 +50%",
         "rarity": "RARE"
       },
       {
@@ -869,7 +869,7 @@
         "conflictsWith": [
           "SOCIABLE"
         ],
-        "description": "힘 +2, 매력 -3, 반목 확률 +20%",
+        "description": "힘 +2 · 매력 -3 · 반목 +20%",
         "rarity": "FLAW"
       },
       {
@@ -883,7 +883,7 @@
         "conflictsWith": [
           "ASCETIC"
         ],
-        "description": "힘 +2, 식량 소비 +40%",
+        "description": "힘 +2 · 식량소비 +40%",
         "rarity": "FLAW"
       },
       {
@@ -899,7 +899,7 @@
           "GLUTTON",
           "PHILANDERER"
         ],
-        "description": "정신력 +2, 식량 소비 -25%, 인간성 보호",
+        "description": "정신력 +2 · 식량소비 -25% · 인간성보호",
         "rarity": "RARE"
       },
       {
@@ -911,7 +911,7 @@
         "conflictsWith": [
           "SKEPTIC"
         ],
-        "description": "초기 신앙 +20, 번복 반발 -35%",
+        "description": "신앙 +20 · 번복반발 -35%",
         "rarity": "LEGENDARY"
       },
       {
@@ -924,7 +924,7 @@
         "conflictsWith": [
           "ZEALOT"
         ],
-        "description": "초기 신앙 -18, 번복 스트레스 +40%, 조합 발견 +15%",
+        "description": "신앙 -18 · 번복스트레스 +40% · 조합 +15%",
         "rarity": "FLAW"
       },
       {
@@ -937,7 +937,7 @@
         },
         "discoveryBonus": 0.45,
         "conflictsWith": [],
-        "description": "솜씨 +3, 정신력 +1, 조합법 발견 +45%",
+        "description": "솜씨 +3 · 정신력 +1 · 조합 +45%",
         "rarity": "EPIC"
       },
       {
@@ -950,7 +950,7 @@
         },
         "combatMult": 1.25,
         "conflictsWith": [],
-        "description": "힘 +4, 매력 -2, 전투력 +25%",
+        "description": "힘 +4 · 매력 -2 · 전투 +25%",
         "rarity": "EPIC"
       },
       {
@@ -966,7 +966,7 @@
         "conflictsWith": [
           "COLD_BLOODED"
         ],
-        "description": "매력 +3, 정신력 +2, 장례 스트레스 완화/식인 충격 확대",
+        "description": "매력 +3 · 정신력 +2 · 장례스트레스 -25%",
         "rarity": "RARE"
       },
       {
@@ -982,7 +982,7 @@
         "conflictsWith": [
           "EMPATH"
         ],
-        "description": "정신력 +3, 매력 -2, 장례 스트레스 -50%",
+        "description": "정신력 +3 · 매력 -2 · 장례스트레스 -50%",
         "rarity": "FLAW"
       },
       {
@@ -996,7 +996,7 @@
         "workMult": 1.15,
         "fatigueGainMult": 1.2,
         "conflictsWith": [],
-        "description": "솜씨 +2, 힘 +1, 작업 효율 +15%, 피로 누적 +20%",
+        "description": "솜씨 +2 · 힘 +1 · 작업 +15% · 피로 +20%",
         "rarity": "RARE"
       },
       {
@@ -1009,7 +1009,7 @@
         "fatigueGainMult": 0.8,
         "gatherMult": 1.15,
         "conflictsWith": [],
-        "description": "솜씨 +3, 피로 누적 -20%, 채집 효율 +15%",
+        "description": "솜씨 +3 · 채집 +15% · 피로 -20%",
         "rarity": "RARE"
       },
       {
@@ -1030,7 +1030,7 @@
           "ASCETIC",
           "LONER"
         ],
-        "description": "매력 +4, 이성 호감·2세 출산 특화 / 일부일처제 강력 반대, 동성 반감 및 치정·관계 악화",
+        "description": "매력 +4 · 출산 +65% · 치정 +60%",
         "rarity": "EPIC"
       },
       {
@@ -1039,7 +1039,7 @@
         "isPositive": true,
         "immunityBonus": 0.25,
         "conflictsWith": [],
-        "description": "감염을 이겨낼 힘을 타고났습니다.",
+        "description": "면역 +25%",
         "rarity": "MYTHIC"
       },
       {
@@ -1052,7 +1052,7 @@
         "conflictsWith": [
           "CONFORMIST"
         ],
-        "description": "주민들을 부추겨 불만과 반란을 키우는 선동가입니다.",
+        "description": "선동스트레스 +5",
         "rarity": "CURSE"
       },
       {
@@ -1065,7 +1065,7 @@
         "conflictsWith": [
           "ZEALOT"
         ],
-        "description": "기괴한 교리를 퍼뜨려 신앙을 흔들고 광기를 키웁니다.",
+        "description": "일일신앙 -2",
         "rarity": "CURSE"
       },
       {
@@ -1083,7 +1083,7 @@
         "combatMult": 0.65,
         "fatigueGainMult": 1.25,
         "conflictsWith": [],
-        "description": "한쪽 팔이 없어 작업과 전투에 한계가 있지만 정신력이 강합니다.",
+        "description": "힘 -3 · 솜씨 -4 · 정신력 +3 · 작업 -38% · 전투 -35%",
         "rarity": "CURSE"
       },
       {
@@ -1094,7 +1094,7 @@
         "castawayOnly": true,
         "overrideStressMult": 1.35,
         "conflictsWith": [],
-        "description": "섬의 멸망을 외치며 주변의 인간성과 평온을 갉아먹습니다.",
+        "description": "번복스트레스 +35%",
         "rarity": "CURSE"
       }
     ]
@@ -1166,7 +1166,7 @@
         "statMods": {
           "strength": -3
         },
-        "description": "체력 손실 +30%, 힘 -3",
+        "description": "힘 -3 · 피해 +30%",
         "rarity": "CURSE"
       },
       {
@@ -1175,7 +1175,7 @@
         "severity": "MODERATE",
         "faithDailyDelta": -1.5,
         "stressGainMult": 1.25,
-        "description": "일일 신앙 -1.5, 스트레스 증가 +25%",
+        "description": "일일신앙 -1.5 · 스트레스 +25%",
         "rarity": "CURSE"
       },
       {
@@ -1187,7 +1187,7 @@
           "charisma": -4
         },
         "agitationBonusStress": 3,
-        "description": "힘 +3, 매력 -4, 선동 피해 확대",
+        "description": "힘 +3 · 매력 -4 · 선동 +3",
         "rarity": "CURSE"
       },
       {
@@ -1196,7 +1196,7 @@
         "severity": "CRITICAL",
         "overrideStressMult": 1.8,
         "faithBonus": -18,
-        "description": "신 강제 번복 시 스트레스 1.8배, 초기 신앙 -18",
+        "description": "신앙 -18 · 번복스트레스 +80%",
         "rarity": "CURSE"
       },
       {
@@ -1205,7 +1205,7 @@
         "severity": "SEVERE",
         "elderAgeOffset": -10,
         "maxAgeOffset": -15,
-        "description": "노화·자연사 시기가 앞당겨짐",
+        "description": "수명 -15년",
         "rarity": "CURSE"
       },
       {
@@ -1213,7 +1213,7 @@
         "label": "탐식증",
         "severity": "MILD",
         "foodConsumptionMult": 1.5,
-        "description": "일일 식량 소비 1.5배",
+        "description": "식량소비 +50%",
         "rarity": "CURSE"
       },
       {
@@ -1224,7 +1224,7 @@
           "willpower": -4
         },
         "stressGainMult": 1.35,
-        "description": "정신력 -4, 스트레스 증가 +35%",
+        "description": "정신력 -4 · 스트레스 +35%",
         "rarity": "CURSE"
       },
       {
@@ -1232,7 +1232,7 @@
         "label": "야수 본능",
         "severity": "CRITICAL",
         "humanityLossMult": 1.5,
-        "description": "인간성 하락 속도 1.5배",
+        "description": "인간성손실 +50%",
         "rarity": "CURSE"
       },
       {
@@ -1243,7 +1243,7 @@
           "willpower": 2
         },
         "combatMult": 0.85,
-        "description": "호랑이 사냥에서 남은 깊은 상흔입니다.",
+        "description": "힘 -2 · 정신력 +2 · 전투 -15%",
         "rarity": "CURSE"
       }
     ]

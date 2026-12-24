@@ -5324,8 +5324,16 @@
         next.phase = next.civilWar.active ? GAME_PHASES.CIVIL_WAR : GAME_PHASES.PLAYING;
         var parentLabel = (parentA && parentB) ? (parentA.name + ' ♥ ' + parentB.name + '의 ') : '';
         var birthTags = [];
-        if (selected.length > 0) birthTags.push('형질 ' + inherited.length + '/' + selected.length + ' 유전');
-        if (sideEffects.length > 0) birthTags.push('부작용 ' + sideEffects.length + '개');
+        if (inherited.length > 0) {
+          var inhLabels = inherited.map(function (id) { return (TRAIT_MAP[id] && TRAIT_MAP[id].label) || id; });
+          birthTags.push(inhLabels.join(', '));
+        }
+        if (sideEffects.length > 0) {
+          var seMap = {};
+          Spec.genetics.sideEffectTraits.forEach(function (t) { seMap[t.id] = t.label; });
+          var seLabels = sideEffects.map(function (id) { return seMap[id] || id; });
+          birthTags.push('부작용: ' + seLabels.join(', '));
+        }
         addLog(next, 'BIRTH', '👶 ' + parentLabel + baby.generation + '세 [' + baby.name + '] 탄생!' + (birthTags.length > 0 ? (' (' + birthTags.join(' · ') + ')') : ''), next.mainCampZone);
         break;
       }
