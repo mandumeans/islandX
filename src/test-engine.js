@@ -1071,4 +1071,49 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   console.log('[PASS] 28. v2.12 (dexterity-driven probabilities: fire ' + fireClumsy.toFixed(2) + '->' + fireNimble.toFixed(2) + ', build ' + buildClumsy.toFixed(2) + '->' + buildNimble.toFixed(2) + ', collapse ' + colClumsy.toFixed(2) + '->' + colNimble.toFixed(2) + ')');
 }
 
-console.log('\nALL 28 ENGINE UNIT TESTS PASSED!');
+// 29. v2.13: 개인 인벤토리 · 생산품 보관함 · 스트레스 해소 기호품(야생 잎담배/과실주/조개 피리)
+{
+  const recipeIds = Spec.crafting.recipes.map(r => r.id);
+  assert(recipeIds.includes('wild_cigarette') && recipeIds.includes('berry_wine') && recipeIds.includes('shell_flute'), 'Comfort recipes must exist in spec');
+
+  const rng = Engine.createRng(33001);
+  let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
+  const v = s.villagers[0];
+  v.stress = 60;
+  v.health = 90;
+  v.equipment.tool = 'torch';
+
+  // 보관함 적재 한도 및 지급/교환
+  assert.strictEqual(Engine.getCraftedVaultCapacity(s), 16, 'Initial craftedVault capacity should be 16');
+  Engine.addToCraftedVault(s, 'stone_axe', 1);
+  Engine.addToCraftedVault(s, 'wild_cigarette', 2);
+  assert.strictEqual(Engine.getCraftedVaultCount(s), 3);
+
+  s = Engine.dispatch(s, { type: ACTION_TYPES.GIVE_ITEM_FROM_VAULT, payload: { villagerId: v.id, itemId: 'stone_axe' } }, rng);
+  assert.strictEqual(s.villagers[0].equipment.tool, 'stone_axe', 'stone_axe should equip to tool slot');
+  assert.strictEqual(s.craftedVault.torch, 1, 'Previously equipped torch should return to vault');
+
+  s = Engine.dispatch(s, { type: ACTION_TYPES.GIVE_ITEM_FROM_VAULT, payload: { villagerId: v.id, itemId: 'wild_cigarette' } }, rng);
+  assert(s.villagers[0].inventory.some(it => it.itemId === 'wild_cigarette' && it.qty === 1), 'wild_cigarette should enter personal inventory');
+
+  // 수동 사용 -> 스트레스 감소 & 로그 기록
+  const stressBefore = s.villagers[0].stress;
+  s = Engine.dispatch(s, { type: ACTION_TYPES.USE_VILLAGER_ITEM, payload: { villagerId: v.id, itemId: 'wild_cigarette', source: 'INVENTORY' } }, rng);
+  assert(s.villagers[0].stress < stressBefore - 10, 'Smoking wild_cigarette must reduce stress substantially');
+  assert(s.logs.some(l => l.type === 'ITEM_USE' && l.message.includes('야생 잎담배')), 'ITEM_USE log must record wild_cigarette');
+
+  // 보관함 반납 & 고스트레스 자율 흡연 확인
+  s = Engine.dispatch(s, { type: ACTION_TYPES.STORE_ITEM_TO_VAULT, payload: { villagerId: v.id, fromSlot: 'tool' } }, rng);
+  assert.strictEqual(s.villagers[0].equipment.tool, null, 'Tool slot should clear after storing');
+  assert.strictEqual(s.craftedVault.stone_axe, 1, 'stone_axe should return to vault');
+
+  s.villagers[0].stress = 70;
+  s.resources.food = 70; s.resources.water = 70; s.campfire = 75;
+  s.earlyMilestones.fireLit = true; s.earlyMilestones.shelterBuilt = true;
+  s.nextVoteDay = 99;
+  const sAuto = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
+  assert.strictEqual(sAuto.craftedVault.wild_cigarette || 0, 0, 'Stressed survivor should automatically smoke remaining wild_cigarette from vault');
+  console.log('[PASS] 29. v2.13 (personal inventory, craftedVault give/swap/store, wild_cigarette manual & auto stress relief)');
+}
+
+console.log('\nALL 29 ENGINE UNIT TESTS PASSED!');

@@ -320,7 +320,12 @@
     return { id: rid, label: def.label, stars: def.stars, cls: 'rarity-' + rid.toLowerCase() };
   }
   var RECIPE_LABEL_MAP = {};
-  Spec.crafting.recipes.forEach(function (r) { RECIPE_LABEL_MAP[r.id] = r.label; });
+  var RECIPE_META = {};
+  var vaultFilter = 'ALL';
+  Spec.crafting.recipes.forEach(function (r) {
+    RECIPE_LABEL_MAP[r.id] = r.label;
+    RECIPE_META[r.id] = r;
+  });
 
   function $(id) {
     return document.getElementById(id);
@@ -356,7 +361,7 @@
     return FRAME_MAP.neutral;
   }
 
-  var USER_POPUP_IDS = ['modal-villager', 'modal-work', 'modal-tech', 'modal-log', 'modal-family', 'modal-disease-epilogue', 'modal-rebel-tribe', 'modal-rebel-cutscene', 'modal-disaster-cutscene', 'modal-milestone-cutscene'];
+  var USER_POPUP_IDS = ['modal-villager', 'modal-work', 'modal-vault', 'modal-tech', 'modal-log', 'modal-family', 'modal-disease-epilogue', 'modal-rebel-tribe', 'modal-rebel-cutscene', 'modal-disaster-cutscene', 'modal-milestone-cutscene'];
 
   function isUserPopupOpen() {
     for (var i = 0; i < USER_POPUP_IDS.length; i++) {
@@ -388,7 +393,7 @@
   }
 
   function closeAllModalsExcept(keepId) {
-    ['modal-regime', 'modal-vote', 'modal-birth', 'modal-defector', 'modal-villager', 'modal-tech', 'modal-work', 'modal-log', 'modal-family', 'modal-disease-epilogue', 'modal-rebel-tribe', 'modal-rebel-cutscene', 'modal-disaster-cutscene', 'modal-milestone-cutscene', 'modal-raft-launch', 'modal-ending'].forEach(function (id) {
+    ['modal-regime', 'modal-vote', 'modal-birth', 'modal-defector', 'modal-villager', 'modal-tech', 'modal-work', 'modal-vault', 'modal-log', 'modal-family', 'modal-disease-epilogue', 'modal-rebel-tribe', 'modal-rebel-cutscene', 'modal-disaster-cutscene', 'modal-milestone-cutscene', 'modal-raft-launch', 'modal-ending'].forEach(function (id) {
       if (id !== keepId) hideModal(id);
     });
   }
@@ -426,6 +431,15 @@
     var workDlg = $('modal-work');
     if (workDlg && workDlg.open) {
       renderWorkModal();
+    }
+    var vaultDlg = $('modal-vault');
+    if (vaultDlg && vaultDlg.open) {
+      renderVaultModal();
+    }
+    var vilDlg = $('modal-villager');
+    if (vilDlg && vilDlg.open && selectedVillagerId && activeVillagerTab === 'INV') {
+      var liveVil = state.villagers.find(function (p) { return p.id === selectedVillagerId; });
+      if (liveVil) renderVillagerInventoryTab(liveVil);
     }
     var logDlg = $('modal-log');
     if (logDlg && logDlg.open) {
@@ -683,6 +697,10 @@
 
     $('prog-raft').textContent = state.tech.RAFT.stage + '/4';
     $('prog-palace').textContent = state.tech.PALACE.stage + '/4';
+    var vaultCntEl = $('hud-vault-count');
+    if (vaultCntEl && Engine.getCraftedVaultCount) {
+      vaultCntEl.textContent = Engine.getCraftedVaultCount(state);
+    }
 
     var isPaused = state.speed === 0 || (state.phase !== GAME_PHASES.PLAYING && state.phase !== GAME_PHASES.CIVIL_WAR);
     $('hud-paused-pill').classList.toggle('hidden', state.speed !== 0 || state.phase === GAME_PHASES.REGIME_SELECT);
@@ -1276,15 +1294,257 @@
   }
 
   function setVillagerTab(tab) {
-    activeVillagerTab = tab === 'LOG' ? 'LOG' : 'INFO';
+    activeVillagerTab = (tab === 'LOG' || tab === 'INV') ? tab : 'INFO';
     var infoBtn = $('tab-vil-info');
+    var invBtn = $('tab-vil-inv');
     var logBtn = $('tab-vil-log');
     var infoPanel = $('vil-panel-info');
+    var invPanel = $('vil-panel-inv');
     var logPanel = $('vil-panel-log');
     if (infoBtn) infoBtn.classList.toggle('active', activeVillagerTab === 'INFO');
+    if (invBtn) invBtn.classList.toggle('active', activeVillagerTab === 'INV');
     if (logBtn) logBtn.classList.toggle('active', activeVillagerTab === 'LOG');
     if (infoPanel) infoPanel.classList.toggle('hidden', activeVillagerTab !== 'INFO');
+    if (invPanel) invPanel.classList.toggle('hidden', activeVillagerTab !== 'INV');
     if (logPanel) logPanel.classList.toggle('hidden', activeVillagerTab !== 'LOG');
+  }
+
+  function renderVillagerInventoryTab(v) {
+    var eqBox = $('vil-equip-slots');
+    if (eqBox) {
+      eqBox.innerHTML = '';
+      var slotDefs = [
+        { k: 'tool', lbl: '도구' },
+        { k: 'weapon', lbl: '무기' },
+        { k: 'charm', lbl: '장신구' }
+      ];
+      slotDefs.forEach(function (sd) {
+        var eid = v.equipment && v.equipment[sd.k];
+        var meta = eid ? RECIPE_META[eid] : null;
+        var card = document.createElement('div');
+        card.className = 'inv-slot-card' + (meta ? '' : ' empty');
+        if (!meta) {
+          card.textContent = sd.lbl + ' 비어있음';
+        } else {
+          var head = document.createElement('div');
+          head.className = 'inv-slot-head';
+          head.textContent = (meta.icon || '⚙') + ' ' + meta.label;
+          var eff = document.createElement('div');
+          eff.className = 'inv-slot-eff';
+          eff.textContent = meta.shortEffect || '';
+          var act = document.createElement('div');
+          act.className = 'inv-slot-actions';
+          var btnStore = document.createElement('button');
+          btnStore.className = 'hud-btn';
+          btnStore.type = 'button';
+          btnStore.textContent = '보관';
+          btnStore.addEventListener('click', function () {
+            Audio.playClick();
+            dispatchAndSync({ type: ACTION_TYPES.STORE_ITEM_TO_VAULT, payload: { villagerId: v.id, fromSlot: sd.k } });
+          });
+          act.appendChild(btnStore);
+          card.appendChild(head);
+          card.appendChild(eff);
+          card.appendChild(act);
+        }
+        eqBox.appendChild(card);
+      });
+    }
+
+    var invItems = Array.isArray(v.inventory) ? v.inventory : [];
+    if ($('vil-inv-cap')) $('vil-inv-cap').textContent = invItems.length + '/' + (Spec.crafting.maxInventorySlots || 6);
+    var grid = $('vil-inv-grid');
+    if (grid) {
+      grid.innerHTML = '';
+      var maxSlots = Spec.crafting.maxInventorySlots || 6;
+      for (var i = 0; i < maxSlots; i++) {
+        var it = invItems[i];
+        var card = document.createElement('div');
+        if (!it) {
+          card.className = 'inv-slot-card empty';
+          card.textContent = '빈 칸';
+          grid.appendChild(card);
+          continue;
+        }
+        var meta = RECIPE_META[it.itemId] || { icon: '📦', label: it.itemId, shortEffect: '' };
+        card.className = 'inv-slot-card';
+        var h = document.createElement('div');
+        h.className = 'inv-slot-head';
+        h.textContent = (meta.icon || '📦') + ' ' + meta.label + ' ×' + it.qty;
+        var e = document.createElement('div');
+        e.className = 'inv-slot-eff';
+        e.textContent = meta.shortEffect || '';
+        var a = document.createElement('div');
+        a.className = 'inv-slot-actions';
+        if (meta.consumable || meta.category === 'COMFORT' || meta.category === 'CONSUMABLE') {
+          var bUse = document.createElement('button');
+          bUse.className = 'hud-btn active';
+          bUse.type = 'button';
+          bUse.textContent = it.itemId === 'wild_cigarette' ? '피우기' : '사용';
+          bUse.addEventListener('click', (function (iid) {
+            return function () {
+              Audio.playClick();
+              dispatchAndSync({ type: ACTION_TYPES.USE_VILLAGER_ITEM, payload: { villagerId: v.id, itemId: iid, source: 'INVENTORY' } });
+            };
+          })(it.itemId));
+          a.appendChild(bUse);
+        }
+        var bPut = document.createElement('button');
+        bPut.className = 'hud-btn';
+        bPut.type = 'button';
+        bPut.textContent = '보관';
+        bPut.addEventListener('click', (function (iid) {
+          return function () {
+            Audio.playClick();
+            dispatchAndSync({ type: ACTION_TYPES.STORE_ITEM_TO_VAULT, payload: { villagerId: v.id, itemId: iid } });
+          };
+        })(it.itemId));
+        a.appendChild(bPut);
+        card.appendChild(h);
+        card.appendChild(e);
+        card.appendChild(a);
+        grid.appendChild(card);
+      }
+    }
+
+    var qBox = $('vil-vault-quick');
+    if (qBox) {
+      qBox.innerHTML = '';
+      var vault = state.craftedVault || {};
+      var vKeys = Object.keys(vault).filter(function (k) { return vault[k] > 0; });
+      if (vKeys.length === 0) {
+        var emp = document.createElement('span');
+        emp.className = 'chip';
+        emp.textContent = '보관함 비어있음';
+        qBox.appendChild(emp);
+      } else {
+        vKeys.forEach(function (iid) {
+          var meta = RECIPE_META[iid] || { icon: '📦', label: iid };
+          var btn = document.createElement('button');
+          btn.className = 'hud-btn';
+          btn.type = 'button';
+          btn.textContent = (meta.icon || '📦') + ' ' + meta.label + ' ×' + vault[iid] + ' +';
+          btn.addEventListener('click', function () {
+            Audio.playClick();
+            dispatchAndSync({ type: ACTION_TYPES.GIVE_ITEM_FROM_VAULT, payload: { villagerId: v.id, itemId: iid } });
+          });
+          qBox.appendChild(btn);
+        });
+      }
+    }
+  }
+
+  function renderVaultModal() {
+    var cap = Engine.getCraftedVaultCapacity ? Engine.getCraftedVaultCapacity(state) : 16;
+    var cnt = Engine.getCraftedVaultCount ? Engine.getCraftedVaultCount(state) : 0;
+    if ($('vault-cap-badge')) $('vault-cap-badge').textContent = cnt + '/' + cap;
+
+    var sel = $('vault-target-select');
+    var prevTarget = sel ? sel.value : '';
+    if (sel) {
+      sel.innerHTML = '';
+      var candidates = state.villagers.filter(function (v) { return v.alive && v.tribe !== 'REBEL_TRIBE' && v.lifeStage !== LIFE_STAGES.CHILD; });
+      candidates.forEach(function (v) {
+        var opt = document.createElement('option');
+        opt.value = v.id;
+        opt.textContent = v.name + ' (' + (ROLE_SHORT[v.role] || v.role) + ')';
+        sel.appendChild(opt);
+      });
+      if (prevTarget && candidates.some(function (v) { return v.id === prevTarget; })) sel.value = prevTarget;
+    }
+
+    var grid = $('vault-grid');
+    if (grid) {
+      grid.innerHTML = '';
+      var vault = state.craftedVault || {};
+      var keys = Object.keys(vault).filter(function (k) {
+        if (vault[k] <= 0) return false;
+        var m = RECIPE_META[k];
+        if (!m) return true;
+        if (vaultFilter === 'GEAR') return m.category === 'TOOL' || m.category === 'WEAPON' || m.category === 'CHARM';
+        if (vaultFilter === 'COMFORT') return m.category === 'COMFORT' || m.category === 'CONSUMABLE';
+        return true;
+      });
+      if (keys.length === 0) {
+        var emp = document.createElement('div');
+        emp.className = 'vault-empty';
+        emp.textContent = '아직 보관된 생산품이 없습니다. 공방 제작가가 돌도끼·연고·잎담배 등을 만들어 이곳에 채웁니다.';
+        grid.appendChild(emp);
+      } else {
+        keys.forEach(function (iid) {
+          var meta = RECIPE_META[iid] || { icon: '📦', label: iid, shortEffect: '', category: 'MATERIAL' };
+          var card = document.createElement('div');
+          card.className = 'vault-card' + (meta.category === 'COMFORT' ? ' comfort' : '');
+          var head = document.createElement('div');
+          head.className = 'vault-card-head';
+          head.innerHTML = '<span>' + (meta.icon || '📦') + ' ' + meta.label + '</span><span class="vault-card-qty">×' + vault[iid] + '</span>';
+          var eff = document.createElement('div');
+          eff.className = 'vault-card-eff';
+          eff.textContent = meta.shortEffect || '';
+          var act = document.createElement('div');
+          act.className = 'vault-card-actions';
+
+          var btnGive = document.createElement('button');
+          btnGive.className = 'hud-btn';
+          btnGive.type = 'button';
+          btnGive.textContent = meta.slot ? '장착 지급' : '지급';
+          btnGive.addEventListener('click', function () {
+            var tid = $('vault-target-select') ? $('vault-target-select').value : '';
+            if (!tid) return;
+            Audio.playClick();
+            dispatchAndSync({ type: ACTION_TYPES.GIVE_ITEM_FROM_VAULT, payload: { villagerId: tid, itemId: iid } });
+          });
+          act.appendChild(btnGive);
+
+          if (meta.consumable || meta.category === 'COMFORT' || meta.category === 'CONSUMABLE') {
+            var btnUse = document.createElement('button');
+            btnUse.className = 'hud-btn active';
+            btnUse.type = 'button';
+            btnUse.textContent = iid === 'wild_cigarette' ? '피우기' : '사용';
+            btnUse.addEventListener('click', function () {
+              var tid = $('vault-target-select') ? $('vault-target-select').value : '';
+              if (!tid) return;
+              Audio.playClick();
+              dispatchAndSync({ type: ACTION_TYPES.USE_VILLAGER_ITEM, payload: { villagerId: tid, itemId: iid, source: 'VAULT' } });
+            });
+            act.appendChild(btnUse);
+          }
+
+          card.appendChild(head);
+          card.appendChild(eff);
+          card.appendChild(act);
+          grid.appendChild(card);
+        });
+      }
+    }
+
+    var recBox = $('vault-recipes-strip');
+    if (recBox) {
+      recBox.innerHTML = '';
+      var known = Array.isArray(state.discoveredRecipes) ? state.discoveredRecipes : [];
+      if (known.length === 0) {
+        var c0 = document.createElement('span');
+        c0.className = 'chip';
+        c0.textContent = '아직 발견한 조합법 없음';
+        recBox.appendChild(c0);
+      } else {
+        known.forEach(function (rid) {
+          var rm = RECIPE_META[rid];
+          var chip = document.createElement('span');
+          chip.className = 'chip';
+          chip.textContent = ((rm && rm.icon) || '⚙') + ' ' + ((rm && rm.label) || rid);
+          if (rm && rm.shortEffect) chip.title = rm.shortEffect;
+          recBox.appendChild(chip);
+        });
+      }
+    }
+  }
+
+  function openVaultModal() {
+    Audio.unlock();
+    Audio.playClick();
+    renderVaultModal();
+    showModal('modal-vault');
   }
 
   function renderVillagerThoughtTab(v) {
@@ -1544,6 +1804,7 @@
     if ($('vil-sec-votes')) $('vil-sec-votes').classList.toggle('hidden', !voteBox || voteBox.childNodes.length === 0);
     if ($('vil-sec-relations')) $('vil-sec-relations').classList.toggle('hidden', relBox.childNodes.length === 0);
 
+    renderVillagerInventoryTab(v);
     renderVillagerThoughtTab(v);
     showModal('modal-villager');
   }
@@ -3155,6 +3416,16 @@
     });
 
     $('btn-open-family').addEventListener('click', openFamilyTree);
+    if ($('btn-open-vault')) $('btn-open-vault').addEventListener('click', openVaultModal);
+    if ($('btn-vault-close')) $('btn-vault-close').addEventListener('click', function () { hideModal('modal-vault'); });
+    document.querySelectorAll('[data-vault-filter]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        Audio.playClick();
+        vaultFilter = btn.getAttribute('data-vault-filter') || 'ALL';
+        document.querySelectorAll('[data-vault-filter]').forEach(function (b) { b.classList.toggle('active', b === btn); });
+        renderVaultModal();
+      });
+    });
     $('btn-family-close').addEventListener('click', function () { hideModal('modal-family'); });
     $('btn-family-reform').addEventListener('click', function () {
       hideModal('modal-family');
@@ -3468,6 +3739,14 @@
 
     $('btn-vil-close').addEventListener('click', function () { hideModal('modal-villager'); });
     if ($('tab-vil-info')) $('tab-vil-info').addEventListener('click', function () { Audio.playClick(); setVillagerTab('INFO'); });
+    if ($('tab-vil-inv')) $('tab-vil-inv').addEventListener('click', function () {
+      Audio.playClick();
+      setVillagerTab('INV');
+      if (selectedVillagerId) {
+        var vObj = state.villagers.find(function (p) { return p.id === selectedVillagerId; });
+        if (vObj) renderVillagerInventoryTab(vObj);
+      }
+    });
     if ($('tab-vil-log')) $('tab-vil-log').addEventListener('click', function () {
       Audio.playClick();
       setVillagerTab('LOG');
@@ -3712,6 +3991,8 @@
         scene.propShip = scene.add.sprite(330, 1140, 'sprites', FRAME_MAP.shipwreck).setScale(1.35).setDepth(2);
         scene.propFire = scene.add.sprite(480, 1070, 'sprites', FRAME_MAP.campfire).setScale(0.95).setDepth(3);
         scene.propWorkshop = scene.add.sprite(580, 1020, 'sprites', FRAME_MAP.workshop).setScale(0.85).setDepth(2).setVisible(false);
+        scene.propWorkshop.setInteractive({ useHandCursor: true });
+        scene.propWorkshop.on('pointerdown', function () { openVaultModal(); });
         scene.propRaft = scene.add.sprite(640, 1160, 'sprites', FRAME_MAP.raft).setScale(0.7).setDepth(2).setVisible(false);
         scene.propPalace = scene.add.sprite(2100, 340, 'sprites', FRAME_MAP.palace).setScale(0.85).setDepth(2).setVisible(false);
         scene.propGrave = scene.add.sprite(1210, 740, 'sprites', FRAME_MAP.grave).setScale(0.72).setDepth(2).setVisible(false);

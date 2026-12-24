@@ -326,3 +326,7 @@
 * **v2.12 (2026-12-24)**:
   * **솜씨(`dexterity`) 기반 극적 난이도 상향**: `computeFireChance`·`computeShelterBuildChance`·`computeShelterCollapseChance` 도입. 첫 불 피우기 기본 성공률 `6%`(`+2.5%/솜씨`, 실패당 `+9%`, 최대 6회 실패 후 확정), 우천 `0.45x`, `NIMBLE_HANDS`/`INVENTIVE`/`CLUMSY` 형질 보정 적용. 첫 거처도 솜씨 판정 실패 시 서툰 지연(`+6%`) 또는 붕괴(`-28%`, 최대 3회) 발생.
   * **생존 이정표 컷씬 모달(`#modal-milestone-cutscene`)**: 첫 모닥불 점화·첫 거처 완공 시 일시정지형 컷씬 모달(스킵 가능·시도/붕괴 횟수·솜씨 배지·현장 카메라 이동) 출력. `scripts/process-assets.py`에 `cutscene_first_fire`/`cutscene_first_shelter` 자동 번들 슬롯 연결(현재 Nano Banana `gemini-nano-banana-3` 서버 503으로 일러스트 PNG 생성 대기 중, 미생성 시 깨짐 없이 텍스트 모달로 깔끔 표시).
+* **v2.13 (2026-12-24)**:
+  * **개인 인벤토리 & 생산품 보관함(`craftedVault`)**: 생존자별 장착 3슬롯(`도구`/`무기`/`장신구`) + 개인 주머니 `6칸` 인벤토리 탭(`#tab-vil-inv`)과 공용 **`📦 생산품 보관함`(`#modal-vault`, 하단 독 버튼·공방 클릭 연동)**을 추가. 한도 `16`(광장 해금 `+20`, 고지대 금고 `+20`).
+  * **스트레스 해소 기호품 3종 추가**: **`🚬 야생 잎담배`(`wild_cigarette`, 스트레스 `-18`·피로 `-6`·체력 `-2`)**, **`🍷 야생 과실주`(`berry_wine`, 스트레스 `-22`·인간성 `+3`·피로 `+5`)**, **`🪈 조개 피리`(`shell_flute`, 장신구 슬롯, 스트레스 증가 `-20%`·신앙 `+4`)**.
+  * **자율 수령·사용 & 플레이어 조작**: 제작품은 공용 보관함에 적재되며 생존자들이 역할 맞춤 장비와 소모품을 자율 수령·사용(`stress >= 48` 시 잎담배/과실주 등). 플레이어도 `GIVE_ITEM_FROM_VAULT`/`STORE_ITEM_TO_VAULT`/`USE_VILLAGER_ITEM` 액션으로 직접 지급·교환·회수·사용 가능.

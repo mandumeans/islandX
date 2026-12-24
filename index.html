@@ -99,6 +99,7 @@
           <button class="hud-btn teal" data-branch="PALACE"><svg class="ix-ico" viewBox="0 0 16 16"><path d="M2.5 5h2v2h2V5h3v2h2V5h2v8.5h-11V5z" fill="#cfd6db"/><path d="M6.5 13.5v-3a1.5 1.5 0 013 0v3h-3z" fill="#7f4f24"/><path d="M8 1.5v3.5M8 1.8l2.6 1-2.6 1" fill="#e63946" stroke="#e63946" stroke-width="0.9"/></svg> 왕궁 <span id="prog-palace" class="branch-progress">0/4</span></button>
           <button id="btn-launch-raft-dock" class="hud-btn raft-launch-btn hidden" title="완성된 뗏목으로 출항">⛵ 출항</button>
           <button id="btn-open-work" class="hud-btn" title="업무 배정 (W)"><svg class="ix-ico" viewBox="0 0 16 16"><rect x="3" y="2.5" width="10" height="11.5" rx="1.6" fill="#2a3d45" stroke="#ffd5ab" stroke-width="1.2"/><rect x="5.5" y="1.4" width="5" height="2.2" rx="0.8" fill="#ffd5ab"/><path d="M5.5 6.8h5M5.5 9.5h5M5.5 12h3.5" stroke="#9bf6e8" stroke-width="1.2" stroke-linecap="round"/></svg> 업무 배정</button>
+          <button id="btn-open-vault" class="hud-btn" title="생산품 보관함">📦 보관함 <span id="hud-vault-count" class="branch-progress">0</span></button>
           <button id="btn-open-family" class="hud-btn">🌳 가계도</button>
         </div>
         <div class="dock" id="zone-controls">
@@ -226,6 +227,7 @@
     </div>
     <div class="vil-tabs">
       <button id="tab-vil-info" class="hud-btn active" type="button">기본 정보</button>
+      <button id="tab-vil-inv" class="hud-btn" type="button">🎒 인벤토리</button>
       <button id="tab-vil-log" class="hud-btn" type="button">생각 · 발언</button>
     </div>
     <div id="vil-panel-info">
@@ -249,6 +251,11 @@
       <div class="vil-sec" id="vil-sec-items"><div class="vil-sec-title">장비 · 소지품</div><div id="vil-items" class="modal-row"></div></div>
       <div class="vil-sec" id="vil-sec-votes"><div class="vil-sec-title">최근 투표</div><div id="vil-votes" class="modal-row"></div></div>
       <div class="vil-sec" id="vil-sec-relations"><div class="vil-sec-title">인간관계</div><div id="vil-relations" class="modal-row"></div></div>
+    </div>
+    <div id="vil-panel-inv" class="hidden">
+      <div class="vil-sec"><div class="vil-sec-title">장착 장비 (도구 · 무기 · 장신구)</div><div id="vil-equip-slots" class="equip-slot-row"></div></div>
+      <div class="vil-sec"><div class="vil-sec-title">개인 인벤토리 <span id="vil-inv-cap" class="inv-cap-tag">0/6</span></div><div id="vil-inv-grid" class="inv-slot-grid"></div></div>
+      <div class="vil-sec"><div class="vil-sec-title">보관함에서 지급</div><div id="vil-vault-quick" class="vault-quick-list"></div></div>
     </div>
     <div id="vil-panel-log" class="hidden">
       <div class="vil-sec"><div class="vil-sec-title">지금 마음</div><div id="vil-mind-now" class="vil-mind-card"></div></div>
@@ -351,6 +358,32 @@
     <div id="milestone-cutscene-badges" class="disease-epilogue-stats"></div>
     <div class="modal-row" style="justify-content:center;gap:8px;margin-top:12px;">
       <button id="btn-milestone-continue" class="hud-btn active">현장 보기</button>
+    </div>
+  </dialog>
+
+  <!-- 생산품 보관함 모달 -->
+  <dialog id="modal-vault" class="ix-modal modal-vault">
+    <div class="modal-header">
+      <div class="hud-group">
+        <h2 class="modal-title">📦 생산품 보관함</h2>
+        <span id="vault-cap-badge" class="badge">0/16</span>
+      </div>
+      <button id="btn-vault-close" class="hud-btn">✕</button>
+    </div>
+    <div class="modal-row vault-toolbar">
+      <div id="vault-filters" class="chronicle-filters">
+        <button class="hud-btn active" data-vault-filter="ALL" type="button">전체</button>
+        <button class="hud-btn" data-vault-filter="GEAR" type="button">도구 · 무기</button>
+        <button class="hud-btn" data-vault-filter="COMFORT" type="button">기호 · 소모품</button>
+      </div>
+      <label class="vault-target-wrap">지급 대상
+        <select id="vault-target-select" class="ix-input vault-select"></select>
+      </label>
+    </div>
+    <div id="vault-grid" class="vault-grid"></div>
+    <div class="vil-sec" style="margin-top:10px;">
+      <div class="vil-sec-title">발견한 조합법</div>
+      <div id="vault-recipes-strip" class="modal-row"></div>
     </div>
   </dialog>
 

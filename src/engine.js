@@ -886,6 +886,7 @@
         PALACE: { stage: 0, workProgress: 0, completed: false }
       },
       discoveredRecipes: [],
+      craftedVault: {},
       villagers: [],
       activeVote: null,
       pendingBirth: null,
@@ -1012,6 +1013,17 @@
       state.rebelTribe.resources.water = Math.max(0, Math.round((state.rebelTribe.resources.water === undefined ? 20 : state.rebelTribe.resources.water) * 10) / 10);
       state.rebelTribe.resources.wood = Math.max(0, Math.round((state.rebelTribe.resources.wood || 0) * 10) / 10);
       state.rebelTribe.resources.weapons = Math.max(0, Math.round((state.rebelTribe.resources.weapons || 0) * 10) / 10);
+    }
+    if (state.craftedVault && typeof state.craftedVault === 'object') {
+      var vkList = Object.keys(state.craftedVault);
+      for (var vki = 0; vki < vkList.length; vki++) {
+        var vkey = vkList[vki];
+        var vqty = Math.floor(Number(state.craftedVault[vkey]) || 0);
+        if (vqty <= 0) delete state.craftedVault[vkey];
+        else state.craftedVault[vkey] = vqty;
+      }
+    } else {
+      state.craftedVault = {};
     }
     for (var i = 0; i < RESOURCE_KEYS.length; i++) {
       var rk = RESOURCE_KEYS[i];
@@ -1471,6 +1483,17 @@
 
   function getStorageCapacities(state) {
     var out = {};
+    if (state.craftedVault && typeof state.craftedVault === 'object') {
+      var vkList = Object.keys(state.craftedVault);
+      for (var vki = 0; vki < vkList.length; vki++) {
+        var vkey = vkList[vki];
+        var vqty = Math.floor(Number(state.craftedVault[vkey]) || 0);
+        if (vqty <= 0) delete state.craftedVault[vkey];
+        else state.craftedVault[vkey] = vqty;
+      }
+    } else {
+      state.craftedVault = {};
+    }
     for (var i = 0; i < RESOURCE_KEYS.length; i++) {
       var rk = RESOURCE_KEYS[i];
       out[rk] = getStorageCapacity(state, rk);
@@ -1949,6 +1972,201 @@
     addLog(state, 'ADAPTATION', msg, v.zone || state.mainCampZone);
   }
 
+  function getCraftedVaultCapacity(state) {
+    var vCfg = (Spec.crafting && Spec.crafting.vaultCapacity) || { initial: 16, plazaBonus: 20, highlandBonus: 20 };
+    var cap = vCfg.initial || 16;
+    if (state && Array.isArray(state.unlockedZones) && state.unlockedZones.indexOf(ZONES.PLAZA) !== -1) {
+      cap += vCfg.plazaBonus || 20;
+    }
+    if (state && Array.isArray(state.storages) && state.storages.some(function (st) { return st.id === 'highland_vault' && st.built; })) {
+      cap += vCfg.highlandBonus || 20;
+    }
+    if (state && Array.isArray(state.storages)
+      && state.unlockedZones.indexOf(ZONES.PLAZA) === -1
+      && state.storages.some(function (st) { return st.id === 'coast_stockpile' && st.destroyed; })) {
+      cap = Math.max(10, cap - 6);
+    }
+    return cap;
+  }
+
+  function getCraftedVaultCount(state) {
+    if (!state || !state.craftedVault || typeof state.craftedVault !== 'object') return 0;
+    var sum = 0;
+    var keys = Object.keys(state.craftedVault);
+    for (var i = 0; i < keys.length; i++) {
+      var q = Math.floor(Number(state.craftedVault[keys[i]]) || 0);
+      if (q > 0) sum += q;
+    }
+    return sum;
+  }
+
+  function addToCraftedVault(state, itemId, qty) {
+    if (!state || !itemId || qty <= 0) return 0;
+    if (!state.craftedVault || typeof state.craftedVault !== 'object') state.craftedVault = {};
+    var rem = getCraftedVaultCapacity(state) - getCraftedVaultCount(state);
+    if (rem <= 0) return 0;
+    var add = Math.min(rem, Math.floor(qty));
+    state.craftedVault[itemId] = (state.craftedVault[itemId] || 0) + add;
+    return add;
+  }
+
+  function removeFromCraftedVault(state, itemId, qty) {
+    if (!state || !state.craftedVault || !itemId || qty <= 0) return 0;
+    var cur = Math.floor(Number(state.craftedVault[itemId]) || 0);
+    if (cur <= 0) return 0;
+    var rem = Math.min(cur, Math.floor(qty));
+    var nextQty = cur - rem;
+    if (nextQty <= 0) delete state.craftedVault[itemId];
+    else state.craftedVault[itemId] = nextQty;
+    return rem;
+  }
+
+  function removeItemFromInventory(v, itemId, qty) {
+    if (!v || !Array.isArray(v.inventory) || !itemId || qty <= 0) return 0;
+    for (var i = 0; i < v.inventory.length; i++) {
+      if (v.inventory[i].itemId === itemId) {
+        var cur = v.inventory[i].qty || 0;
+        var rem = Math.min(cur, Math.floor(qty));
+        v.inventory[i].qty = cur - rem;
+        if (v.inventory[i].qty <= 0) v.inventory.splice(i, 1);
+        return rem;
+      }
+    }
+    return 0;
+  }
+
+  function getInventoryItemQty(v, itemId) {
+    if (!v || !Array.isArray(v.inventory)) return 0;
+    for (var i = 0; i < v.inventory.length; i++) {
+      if (v.inventory[i].itemId === itemId) return v.inventory[i].qty || 0;
+    }
+    return 0;
+  }
+
+  function consumeItemForVillager(state, v, itemId, source) {
+    if (!state || !v || !v.alive) return false;
+    var recipe = RECIPE_MAP[itemId];
+    if (!recipe) return false;
+    var eff = recipe.effects || {};
+    var src = source || 'AUTO';
+    var removed = 0;
+    if (src === 'INVENTORY') {
+      removed = removeItemFromInventory(v, itemId, 1);
+    } else if (src === 'VAULT') {
+      removed = removeFromCraftedVault(state, itemId, 1);
+    } else {
+      removed = removeItemFromInventory(v, itemId, 1);
+      if (removed <= 0) removed = removeFromCraftedVault(state, itemId, 1);
+    }
+    if (removed <= 0) return false;
+
+    if (eff.stressRelief) applyStressDelta(v, -eff.stressRelief, 1.0);
+    if (eff.fatigueRelief) v.fatigue = clamp(v.fatigue - eff.fatigueRelief, 0, 100);
+    if (eff.fatigueGain) v.fatigue = clamp(v.fatigue + eff.fatigueGain, 0, 100);
+    if (eff.healthRestore) v.health = clamp(v.health + eff.healthRestore, -v.stats.willpower, 100);
+    if (eff.healthLoss) v.health = Math.max(1, v.health - eff.healthLoss);
+    if (eff.hungerRelief) v.hunger = clamp(v.hunger - eff.hungerRelief, 0, 100);
+    if (eff.humanityGain) applyHumanityDelta(v, eff.humanityGain, state);
+    if (eff.faithBonus) v.faith = clamp(v.faith + eff.faithBonus, 0, 100);
+
+    var ico = recipe.icon || '📦';
+    if (itemId === 'wild_cigarette') {
+      var cigLine = '후우… 잎담배 한 모금에 겨우 살 것 같네.';
+      v.speechBubble = { text: cigLine, mood: 'HAPPY', targetId: null, day: state.day, priority: 'NORMAL' };
+      recordThought(state, v, 'SPEECH', cigLine, 'HAPPY');
+      addLog(state, 'ITEM_USE', ico + ' ' + josa(v.name, '이/가') + ' 야생 잎담배를 피우며 긴장을 풀었습니다. (스트레스 -' + (eff.stressRelief || 0) + ')', v.zone);
+    } else if (itemId === 'berry_wine') {
+      var wineLine = '과실주 한 잔 마시니 조금 숨통이 트인다…';
+      v.speechBubble = { text: wineLine, mood: 'HAPPY', targetId: null, day: state.day, priority: 'NORMAL' };
+      recordThought(state, v, 'SPEECH', wineLine, 'HAPPY');
+      addLog(state, 'ITEM_USE', ico + ' ' + josa(v.name, '이/가') + ' 야생 과실주를 마시며 마음을 달랬습니다. (스트레스 -' + (eff.stressRelief || 0) + ')', v.zone);
+    } else if (itemId === 'herbal_salve') {
+      addLog(state, 'ITEM_USE', ico + ' ' + josa(v.name, '이/가') + ' 약초 연고를 발라 상처를 치료했습니다.', v.zone);
+    } else if (itemId === 'dried_jerky') {
+      addLog(state, 'ITEM_USE', ico + ' ' + josa(v.name, '이/가') + ' 비상용 말린 육포를 먹었습니다.', v.zone);
+    } else {
+      addLog(state, 'ITEM_USE', ico + ' ' + josa(v.name, '이/가') + ' [' + recipe.label + ']을(를) 사용했습니다.', v.zone);
+    }
+    return true;
+  }
+
+  function handleAutonomousItemUsage(state, rng) {
+    if (!state || !state.craftedVault) return;
+    var alive = getAliveVillagers(state).filter(function (v) {
+      return v.lifeStage !== LIFE_STAGES.CHILD
+        && !v.isFeral
+        && !v.isQuarantined
+        && v.tribe !== TRIBE_TYPES.REBEL_TRIBE;
+    });
+
+    for (var i = 0; i < alive.length; i++) {
+      var v = alive[i];
+      if (!v.equipment) v.equipment = { tool: null, weapon: null, charm: null };
+      if (!Array.isArray(v.inventory)) v.inventory = [];
+
+      // A) 생산품 보관함에서 역할 맞춤 장비 자동 수령
+      if (!v.equipment.tool) {
+        var toolPref = v.role === ROLE_TYPES.WOODCUTTER ? ['stone_axe', 'torch']
+          : (v.role === ROLE_TYPES.MINER ? ['stone_pick', 'torch']
+            : (v.role === ROLE_TYPES.WATER_BEARER ? ['water_skin', 'torch'] : ['torch']));
+        for (var ti = 0; ti < toolPref.length; ti++) {
+          if ((state.craftedVault[toolPref[ti]] || 0) > 0) {
+            removeFromCraftedVault(state, toolPref[ti], 1);
+            v.equipment.tool = toolPref[ti];
+            break;
+          }
+        }
+      }
+      if (!v.equipment.weapon && (v.role === ROLE_TYPES.PEACEKEEPER || v.role === ROLE_TYPES.FORAGER || hasTrait(v, 'BRAWLER'))) {
+        var wepPref = ['bow', 'reinforced_club', 'spear'];
+        for (var wi = 0; wi < wepPref.length; wi++) {
+          if ((state.craftedVault[wepPref[wi]] || 0) > 0) {
+            removeFromCraftedVault(state, wepPref[wi], 1);
+            v.equipment.weapon = wepPref[wi];
+            break;
+          }
+        }
+      }
+      if (!v.equipment.charm && (v.stress >= 35 || v.faith <= 50)) {
+        var charmPref = ['shell_flute', 'totem_charm'];
+        for (var ci = 0; ci < charmPref.length; ci++) {
+          if ((state.craftedVault[charmPref[ci]] || 0) > 0) {
+            removeFromCraftedVault(state, charmPref[ci], 1);
+            v.equipment.charm = charmPref[ci];
+            break;
+          }
+        }
+      }
+
+      // 보관함 여유분이 2개 이상이면 개인 주머니에 1개 휴대
+      var pocketPrefs = ['wild_cigarette', 'herbal_salve', 'dried_jerky'];
+      for (var pi = 0; pi < pocketPrefs.length; pi++) {
+        var pid = pocketPrefs[pi];
+        if ((state.craftedVault[pid] || 0) >= 2 && getInventoryItemQty(v, pid) === 0 && v.inventory.length < INVARIANTS.MAX_INVENTORY_SLOTS) {
+          removeFromCraftedVault(state, pid, 1);
+          addItemToInventory(v, pid, 1);
+        }
+      }
+
+      // B) 필요 시 소모품/기호품 자율 사용 (개인 인벤토리 우선, 없으면 보관함)
+      if (v.stress >= 48) {
+        if (getInventoryItemQty(v, 'wild_cigarette') > 0 || (state.craftedVault.wild_cigarette || 0) > 0) {
+          consumeItemForVillager(state, v, 'wild_cigarette', 'AUTO');
+        } else if (getInventoryItemQty(v, 'berry_wine') > 0 || (state.craftedVault.berry_wine || 0) > 0) {
+          consumeItemForVillager(state, v, 'berry_wine', 'AUTO');
+        }
+      } else if (v.health <= 65 || v.isSick) {
+        if (getInventoryItemQty(v, 'herbal_salve') > 0 || (state.craftedVault.herbal_salve || 0) > 0) {
+          consumeItemForVillager(state, v, 'herbal_salve', 'AUTO');
+        }
+      } else if (v.hunger >= 55) {
+        if (getInventoryItemQty(v, 'dried_jerky') > 0 || (state.craftedVault.dried_jerky || 0) > 0) {
+          consumeItemForVillager(state, v, 'dried_jerky', 'AUTO');
+        }
+      }
+    }
+  }
+
   function tryAutonomousCrafting(state, v, rng) {
     var recipes = Spec.crafting.recipes;
     var cpCfg = (Spec.crafting && Spec.crafting.craftPower) || { crafterRecipeCost: 5, baseRecipeCost: 8 };
@@ -1989,22 +2207,34 @@
     }
     state.craftPower = clamp((state.craftPower === undefined ? 10 : state.craftPower) - craftCost, 0, 100);
 
-    // 효과 적용 및 장비 장착
+    // 효과 적용 및 장비 장착 / 생산품 보관함·개인 인벤토리 분배
     var eff = recipe.effects || {};
+    var isConsumableOrComfort = Boolean(recipe.consumable || (recipe.category === 'COMFORT' && !recipe.slot));
     if (recipe.slot) {
-      v.equipment[recipe.slot] = recipe.id;
+      if (!v.equipment[recipe.slot] && v.role !== ROLE_TYPES.CRAFTER) {
+        v.equipment[recipe.slot] = recipe.id;
+        if (eff.faithBonus) v.faith = clamp(v.faith + eff.faithBonus, 0, 100);
+      } else if (addToCraftedVault(state, recipe.id, 1) === 0) {
+        if (!v.equipment[recipe.slot]) v.equipment[recipe.slot] = recipe.id;
+        else addItemToInventory(v, recipe.id, 1);
+      }
+      if (eff.weaponsAdd) addResource(state, 'weapons', eff.weaponsAdd);
+      if (eff.campfireRestore) state.campfire = clamp(state.campfire + eff.campfireRestore, 0, 100);
+      if (recipe.id === 'torch' && eff.stressRelief) applyStressDelta(v, -eff.stressRelief, 1.0);
+    } else if (isConsumableOrComfort) {
+      var vaultQty = (state.craftedVault && state.craftedVault[recipe.id]) || 0;
+      if (vaultQty >= 2 && getInventoryItemQty(v, recipe.id) === 0 && v.inventory.length < INVARIANTS.MAX_INVENTORY_SLOTS) {
+        addItemToInventory(v, recipe.id, 1);
+      } else if (addToCraftedVault(state, recipe.id, 1) === 0) {
+        addItemToInventory(v, recipe.id, 1);
+      }
     } else {
-      addItemToInventory(v, recipe.id, 1);
+      if (eff.techWorkBonus) addTechWork(state, state.priorityBranch, eff.techWorkBonus);
+      if (eff.fatigueRelief) v.fatigue = clamp(v.fatigue - eff.fatigueRelief, 0, 100);
+      if (addToCraftedVault(state, recipe.id, 1) === 0) {
+        addItemToInventory(v, recipe.id, 1);
+      }
     }
-    if (eff.weaponsAdd) addResource(state, 'weapons', eff.weaponsAdd);
-    if (eff.techWorkBonus) addTechWork(state, state.priorityBranch, eff.techWorkBonus);
-    if (eff.campfireRestore) state.campfire = clamp(state.campfire + eff.campfireRestore, 0, 100);
-    if (eff.healthRestore) v.health = clamp(v.health + eff.healthRestore, -v.stats.willpower, 100);
-    if (eff.stressRelief) applyStressDelta(v, -eff.stressRelief, 1.0);
-    if (eff.hungerRelief) v.hunger = clamp(v.hunger - eff.hungerRelief, 0, 100);
-    if (eff.humanityGain) applyHumanityDelta(v, eff.humanityGain, state);
-    if (eff.faithBonus) v.faith = clamp(v.faith + eff.faithBonus, 0, 100);
-    if (eff.fatigueRelief) v.fatigue = clamp(v.fatigue - eff.fatigueRelief, 0, 100);
     v.activity = 'CRAFT';
   }
 
@@ -5419,6 +5649,7 @@
     handleEarlyFireStruggle(state, rng);
     handleEarlyShelterStruggle(state, rng);
     handleEarlyClumsyMishap(state, rng);
+    handleAutonomousItemUsage(state, rng);
 
     // 치안관 효과 적용
     if (peacekeeperCount > 0) {
@@ -6165,6 +6396,55 @@
         break;
       }
 
+      case ACTION_TYPES.GIVE_ITEM_FROM_VAULT: {
+        var gv = getVillagerById(next, payload.villagerId);
+        var gItem = payload.itemId;
+        var gRec = RECIPE_MAP[gItem];
+        if (gv && gv.alive && gv.tribe !== TRIBE_TYPES.REBEL_TRIBE && gRec && (next.craftedVault[gItem] || 0) >= 1) {
+          if (gRec.slot) {
+            if (!gv.equipment) gv.equipment = { tool: null, weapon: null, charm: null };
+            var prevEq = gv.equipment[gRec.slot];
+            removeFromCraftedVault(next, gItem, 1);
+            if (prevEq) addToCraftedVault(next, prevEq, 1);
+            gv.equipment[gRec.slot] = gItem;
+            addLog(next, 'ITEM_USE', '📦 ' + gv.name + '에게 [' + gRec.label + ']을(를) 지급·장착했습니다.', gv.zone);
+          } else {
+            var hasStack = getInventoryItemQty(gv, gItem) > 0;
+            if (hasStack || (gv.inventory && gv.inventory.length < INVARIANTS.MAX_INVENTORY_SLOTS)) {
+              removeFromCraftedVault(next, gItem, 1);
+              addItemToInventory(gv, gItem, 1);
+              addLog(next, 'ITEM_USE', '📦 ' + gv.name + '에게 [' + gRec.label + ']을(를) 지급했습니다.', gv.zone);
+            }
+          }
+        }
+        break;
+      }
+
+      case ACTION_TYPES.STORE_ITEM_TO_VAULT: {
+        var sv = getVillagerById(next, payload.villagerId);
+        if (sv && sv.alive && getCraftedVaultCount(next) < getCraftedVaultCapacity(next)) {
+          if (payload.fromSlot && sv.equipment && sv.equipment[payload.fromSlot]) {
+            var unEq = sv.equipment[payload.fromSlot];
+            if (addToCraftedVault(next, unEq, 1) > 0) {
+              sv.equipment[payload.fromSlot] = null;
+            }
+          } else if (payload.itemId && getInventoryItemQty(sv, payload.itemId) > 0) {
+            if (addToCraftedVault(next, payload.itemId, 1) > 0) {
+              removeItemFromInventory(sv, payload.itemId, 1);
+            }
+          }
+        }
+        break;
+      }
+
+      case ACTION_TYPES.USE_VILLAGER_ITEM: {
+        var uv = getVillagerById(next, payload.villagerId);
+        if (uv && uv.alive && payload.itemId) {
+          consumeItemForVillager(next, uv, payload.itemId, payload.source || 'AUTO');
+        }
+        break;
+      }
+
       case ACTION_TYPES.TICK: {
         processTick(next, r);
         break;
@@ -6216,6 +6496,11 @@
     getWildernessWorkMult: getWildernessWorkMult,
     computeFireChance: computeFireChance,
     computeShelterBuildChance: computeShelterBuildChance,
-    computeShelterCollapseChance: computeShelterCollapseChance
+    computeShelterCollapseChance: computeShelterCollapseChance,
+    getCraftedVaultCapacity: getCraftedVaultCapacity,
+    getCraftedVaultCount: getCraftedVaultCount,
+    addToCraftedVault: addToCraftedVault,
+    removeFromCraftedVault: removeFromCraftedVault,
+    consumeItemForVillager: consumeItemForVillager
   });
 });

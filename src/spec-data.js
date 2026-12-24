@@ -427,6 +427,11 @@
   },
   "crafting": {
     "maxInventorySlots": 6,
+    "vaultCapacity": {
+      "initial": 16,
+      "plazaBonus": 20,
+      "highlandBonus": 20
+    },
     "baseDiscoveryChance": 0.12,
     "dexterityDiscoveryFactor": 0.015,
     "crafterRoleDiscoveryBonus": 0.15,
@@ -434,6 +439,7 @@
       {
         "id": "rope",
         "label": "밧줄",
+        "icon": "🪢",
         "category": "MATERIAL",
         "slot": null,
         "inputs": {
@@ -443,11 +449,13 @@
         "effects": {
           "techWorkBonus": 4
         },
+        "shortEffect": "건설 +4",
         "description": "기초 결속용 밧줄. 뗏목/건축 공정을 보조합니다."
       },
       {
         "id": "stone_axe",
         "label": "돌도끼",
+        "icon": "🪓",
         "category": "TOOL",
         "slot": "tool",
         "inputs": {
@@ -460,11 +468,13 @@
           "woodMult": 1.35,
           "strengthBonus": 1
         },
+        "shortEffect": "벌목 +35% · 힘 +1",
         "description": "벌목 효율 +35%, 전투 보조."
       },
       {
         "id": "stone_pick",
         "label": "돌곡괭이",
+        "icon": "⛏",
         "category": "TOOL",
         "slot": "tool",
         "inputs": {
@@ -476,11 +486,13 @@
         "effects": {
           "stoneMult": 1.35
         },
+        "shortEffect": "채석 +35%",
         "description": "채석 효율 +35%."
       },
       {
         "id": "spear",
         "label": "나무 창",
+        "icon": "🔱",
         "category": "WEAPON",
         "slot": "weapon",
         "inputs": {
@@ -492,11 +504,13 @@
           "combatBonus": 10,
           "weaponsAdd": 1
         },
+        "shortEffect": "전투 +10 · 무기 +1",
         "description": "전투력 +10, 공용 무기 비축 +1."
       },
       {
         "id": "bow",
         "label": "사냥 활",
+        "icon": "🏹",
         "category": "WEAPON",
         "slot": "weapon",
         "inputs": {
@@ -510,11 +524,13 @@
           "foodMult": 1.2,
           "weaponsAdd": 1
         },
+        "shortEffect": "전투 +14 · 채집 +20%",
         "description": "전투력 +14, 채집/사냥 효율 +20%."
       },
       {
         "id": "torch",
         "label": "횃불",
+        "icon": "🔥",
         "category": "TOOL",
         "slot": "tool",
         "inputs": {
@@ -526,13 +542,16 @@
           "campfireRestore": 12,
           "stressRelief": 3
         },
+        "shortEffect": "모닥불 +12 · 스트레스 -3",
         "description": "모닥불 +12, 야간 공포 스트레스 완화."
       },
       {
         "id": "herbal_salve",
         "label": "약초 연고",
+        "icon": "🩹",
         "category": "CONSUMABLE",
         "slot": null,
+        "consumable": true,
         "inputs": {
           "herb": 2,
           "water": 1
@@ -542,11 +561,13 @@
           "healthRestore": 20,
           "stressRelief": 5
         },
+        "shortEffect": "체력 +20 · 스트레스 -5",
         "description": "즉시 체력 +20, 스트레스 -5 회복."
       },
       {
         "id": "water_skin",
         "label": "가죽 물통",
+        "icon": "🫗",
         "category": "TOOL",
         "slot": "tool",
         "inputs": {
@@ -558,13 +579,16 @@
           "waterMult": 1.3,
           "thirstDecayMult": 0.8
         },
+        "shortEffect": "식수 +30% · 갈증 -20%",
         "description": "식수 확보 +30%, 갈증 증가 -20%."
       },
       {
         "id": "dried_jerky",
         "label": "말린 육포",
+        "icon": "🥩",
         "category": "CONSUMABLE",
         "slot": null,
+        "consumable": true,
         "inputs": {
           "food": 2,
           "wood": 1
@@ -574,11 +598,13 @@
           "hungerRelief": 35,
           "humanityGain": 3
         },
+        "shortEffect": "허기 -35 · 인간성 +3",
         "description": "즉시 배고픔 -35, 인간성 +3 회복."
       },
       {
         "id": "totem_charm",
         "label": "신앙의 부적",
+        "icon": "🧿",
         "category": "CHARM",
         "slot": "charm",
         "inputs": {
@@ -592,11 +618,13 @@
           "faithBonus": 10,
           "stressGainMult": 0.85
         },
+        "shortEffect": "신앙 +10 · 스트레스 증가 -15%",
         "description": "신뢰도 +10, 스트레스 증가 -15%."
       },
       {
         "id": "reinforced_club",
         "label": "석재 곤봉",
+        "icon": "🏏",
         "category": "WEAPON",
         "slot": "weapon",
         "inputs": {
@@ -609,11 +637,13 @@
           "combatBonus": 12,
           "weaponsAdd": 1
         },
+        "shortEffect": "전투 +12 · 무기 +1",
         "description": "근접 전투력 +12, 공용 무기 비축 +1."
       },
       {
         "id": "shelter_kit",
         "label": "간이 천막 키트",
+        "icon": "⛺",
         "category": "MATERIAL",
         "slot": null,
         "inputs": {
@@ -626,7 +656,66 @@
           "fatigueRelief": 15,
           "techWorkBonus": 10
         },
+        "shortEffect": "피로 -15 · 건설 +10",
         "description": "휴식 효율 개선, 테크 공정 +10 보조."
+      },
+      {
+        "id": "wild_cigarette",
+        "label": "야생 잎담배",
+        "icon": "🚬",
+        "category": "COMFORT",
+        "slot": null,
+        "consumable": true,
+        "inputs": {
+          "herb": 2,
+          "fiber": 1
+        },
+        "discoveryDifficulty": 0.08,
+        "effects": {
+          "stressRelief": 18,
+          "fatigueRelief": 6,
+          "healthLoss": 2
+        },
+        "shortEffect": "스트레스 -18 · 피로 -6 · 체력 -2",
+        "description": "말린 약초 잎을 말아 피우는 무인도 담배. 긴장을 크게 덜어줍니다."
+      },
+      {
+        "id": "berry_wine",
+        "label": "야생 과실주",
+        "icon": "🍷",
+        "category": "COMFORT",
+        "slot": null,
+        "consumable": true,
+        "inputs": {
+          "food": 2,
+          "water": 1
+        },
+        "discoveryDifficulty": 0.13,
+        "effects": {
+          "stressRelief": 22,
+          "humanityGain": 3,
+          "fatigueGain": 5
+        },
+        "shortEffect": "스트레스 -22 · 인간성 +3 · 피로 +5",
+        "description": "야생 열매를 발효한 술. 고된 밤의 스트레스를 풀어줍니다."
+      },
+      {
+        "id": "shell_flute",
+        "label": "조개 피리",
+        "icon": "🪈",
+        "category": "COMFORT",
+        "slot": "charm",
+        "inputs": {
+          "wood": 1,
+          "fiber": 2
+        },
+        "discoveryDifficulty": 0.11,
+        "effects": {
+          "stressGainMult": 0.8,
+          "faithBonus": 4
+        },
+        "shortEffect": "스트레스 증가 -20% · 신앙 +4",
+        "description": "소라껍데기와 나무로 만든 피리. 지니고 있으면 마음이 차분해집니다."
       }
     ],
     "craftPower": {
