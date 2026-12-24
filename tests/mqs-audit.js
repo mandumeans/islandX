@@ -147,7 +147,8 @@ console.log('[MQS 4 PASS] Genetics greed risk verified (0-trait=' + se0 + ', 4-t
 // MQS 5: Zero-CORS & PNG 무결성 & Anti-Slop 코드 감사
 for (const key of [
   'island_map_bg', 'spritesheet_clean', 'spritesheet_female_clean', 'spritesheet_props_clean',
-  'spritesheet_rebel_clean', 'spritesheet_typhoon_clean', 'ending_palace_art', 'ending_raft_art',
+  'spritesheet_rebel_clean', 'spritesheet_typhoon_clean', 'spritesheet_farm_clean',
+  'ending_palace_art', 'ending_raft_art',
   'cutscene_disease_eradication', 'ending_collapse_art', 'ending_legend_art',
   'cutscene_rebel_secession', 'cutscene_tiger_hunt', 'cutscene_typhoon',
   'cutscene_first_fire', 'cutscene_first_shelter'

@@ -27,6 +27,8 @@ RAW_REBEL_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_rebel_raw.png")
 CLEAN_REBEL_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_rebel_clean.png")
 RAW_TYPHOON_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_typhoon_raw.png")
 CLEAN_TYPHOON_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_typhoon_clean.png")
+RAW_FARM_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_farm_raw.png")
+CLEAN_FARM_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_farm_clean.png")
 ENDING_PALACE_PATH = os.path.join(ROOT, "assets", "ending_palace_art.png")
 ENDING_RAFT_PATH = os.path.join(ROOT, "assets", "ending_raft_art.png")
 CUTSCENE_ASSETS = [
@@ -342,6 +344,58 @@ def main():
         bundle_obj["meta"]["typhoonFrames"] = 4
         bundle_obj["meta"]["typhoonTransparentRatio"] = round(ty_ratio, 4)
         print(f"[PASS] Typhoon Clean Sheet PNG: {tyw}x{tyh} ({len(ty_bytes)} bytes, transparent={ty_ratio:.1%}, spans={len(t_spans)})")
+
+    if os.path.exists(RAW_FARM_SHEET_PATH):
+        farm_size = 160
+        farm_pad = 8
+        raw_farm = Image.open(RAW_FARM_SHEET_PATH).convert("RGBA")
+        raw_farm = flood_fill_transparent(raw_farm)
+        raw_farm = remove_small_components(raw_farm, min_pixels=180, keep_largest_ratio=0.05)
+        fmw, fmh = raw_farm.size
+        fpx = raw_farm.load()
+        f_col = [any(fpx[x, y][3] > 0 for y in range(fmh)) for x in range(fmw)]
+        f_spans = []
+        in_fs = False
+        fsx = 0
+        for x, has in enumerate(f_col):
+            if has and not in_fs:
+                in_fs = True
+                fsx = x
+            elif not has and in_fs:
+                if x - fsx >= 24:
+                    f_spans.append((fsx, x))
+                in_fs = False
+        if in_fs and fmw - fsx >= 24:
+            f_spans.append((fsx, fmw))
+        if len(f_spans) != 4:
+            fcw = fmw // 4
+            f_spans = [(i * fcw, fmw if i == 3 else (i + 1) * fcw) for i in range(4)]
+        gb = raw_farm.getbbox()
+        global_y0, global_y1 = (gb[1], gb[3]) if gb else (0, fmh)
+        max_cw = max(max(1, rx - lx) for lx, rx in f_spans)
+        max_ch = max(1, global_y1 - global_y0)
+        shared_scale = min((farm_size - farm_pad * 2) / max_cw, (farm_size - farm_pad * 2) / max_ch)
+        farm_sheet = Image.new("RGBA", (farm_size * 4, farm_size), (0, 0, 0, 0))
+        for idx, (lx, rx) in enumerate(f_spans):
+            cell = raw_farm.crop((lx, global_y0, rx, global_y1))
+            cw, ch = cell.size
+            nw = max(1, int(round(cw * shared_scale)))
+            nh = max(1, int(round(ch * shared_scale)))
+            resized = cell.resize((nw, nh), Image.Resampling.NEAREST)
+            ox = idx * farm_size + (farm_size - nw) // 2
+            oy = (farm_size - nh) // 2
+            farm_sheet.paste(resized, (ox, oy), resized)
+        farm_sheet.save(CLEAN_FARM_SHEET_PATH, "PNG")
+        fm_bytes, fm_w, fm_h = verify_png(CLEAN_FARM_SHEET_PATH)
+        fm_alpha = list(farm_sheet.getdata(3))
+        fm_ratio = sum(1 for a in fm_alpha if a == 0) / len(fm_alpha)
+        assert fm_ratio > 0.25, f"Expected transparent farm sheet background, got {fm_ratio:.2%}"
+        bundle_obj["spritesheet_farm_clean"] = "data:image/png;base64," + base64.b64encode(fm_bytes).decode("ascii")
+        bundle_obj["meta"]["farmFrameWidth"] = farm_size
+        bundle_obj["meta"]["farmFrameHeight"] = farm_size
+        bundle_obj["meta"]["farmFrames"] = 4
+        bundle_obj["meta"]["farmTransparentRatio"] = round(fm_ratio, 4)
+        print(f"[PASS] Farm Clean Sheet PNG: {fm_w}x{fm_h} ({len(fm_bytes)} bytes, transparent={fm_ratio:.1%}, spans={len(f_spans)})")
 
     if os.path.exists(ENDING_PALACE_PATH):
         ep_bytes, epw, eph = verify_png(ENDING_PALACE_PATH)

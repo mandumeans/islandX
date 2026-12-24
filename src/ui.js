@@ -3949,7 +3949,8 @@
         var hasProps = Boolean(Bundle.spritesheet_props_clean);
         var hasRebel = Boolean(Bundle.spritesheet_rebel_clean);
         var hasTyphoon = Boolean(Bundle.spritesheet_typhoon_clean);
-        var total = 2 + (hasFemale ? 1 : 0) + (hasProps ? 1 : 0) + (hasRebel ? 1 : 0) + (hasTyphoon ? 1 : 0);
+        var hasFarm = Boolean(Bundle.spritesheet_farm_clean);
+        var total = 2 + (hasFemale ? 1 : 0) + (hasProps ? 1 : 0) + (hasRebel ? 1 : 0) + (hasTyphoon ? 1 : 0) + (hasFarm ? 1 : 0);
         var loaded = 0;
         var bgImg = new Image();
         var shImg = new Image();
@@ -3957,6 +3958,7 @@
         var pImg = hasProps ? new Image() : null;
         var rImg = hasRebel ? new Image() : null;
         var tyImg = hasTyphoon ? new Image() : null;
+        var fmImg = hasFarm ? new Image() : null;
         function done() {
           loaded += 1;
           if (loaded === total) {
@@ -3989,6 +3991,12 @@
                 frameHeight: Bundle.meta.typhoonFrameHeight || 160
               });
             }
+            if (fmImg) {
+              scene.textures.addSpriteSheet('sprites_farm', fmImg, {
+                frameWidth: Bundle.meta.farmFrameWidth || 160,
+                frameHeight: Bundle.meta.farmFrameHeight || 160
+              });
+            }
             scene.scene.start('IslandScene');
           }
         }
@@ -4011,6 +4019,10 @@
         if (tyImg) {
           tyImg.onload = done;
           tyImg.src = Bundle.spritesheet_typhoon_clean;
+        }
+        if (fmImg) {
+          fmImg.onload = done;
+          fmImg.src = Bundle.spritesheet_farm_clean;
         }
       }
     };
@@ -4205,36 +4217,45 @@
           lastStrikeSeqPlayed: 0
         };
 
-        // 개간 농지(밭) 3구획 비주얼 오브젝트
+        // 개간 농지(밭) 3구획 비주얼 오브젝트 (4단계 픽셀 아트 스프라이트)
         scene.farmPlotNodes = [];
         scene.lastHarvestCount = 0;
         var farmCoords = [
-          { x: 1140, y: 845 },
-          { x: 1240, y: 860 },
-          { x: 1340, y: 865 }
+          { x: 1125, y: 845 },
+          { x: 1240, y: 858 },
+          { x: 1355, y: 868 }
         ];
         farmCoords.forEach(function (fc) {
           var fCont = scene.add.container(fc.x, fc.y).setDepth(Math.round(fc.y / 10)).setVisible(false);
-          var fBed = scene.add.ellipse(0, 4, 72, 34, 0x6b4423, 0.78);
-          var fFurrow = scene.add.graphics();
-          fFurrow.lineStyle(2, 0x472d16, 0.7);
-          fFurrow.lineBetween(-26, -3, 26, -3);
-          fFurrow.lineBetween(-28, 4, 28, 4);
-          fFurrow.lineBetween(-24, 11, 24, 11);
-          var fCrops = [-18, 0, 18].map(function (ox) {
-            return scene.add.text(ox, -4, '🌱', { fontSize: '14px' }).setOrigin(0.5);
+          var fSprite = scene.textures.exists('sprites_farm')
+            ? scene.add.sprite(0, 0, 'sprites_farm', 0).setScale(0.74)
+            : scene.add.sprite(0, 0, 'sprites', FRAME_MAP.campfire).setScale(0.6);
+          fSprite.setInteractive({ useHandCursor: true });
+          fSprite.on('pointerup', function (ptr) {
+            if (isAnyModalOpen()) { scene.isDragging = false; return; }
+            if (Math.hypot(ptr.x - scene.dragStart.x, ptr.y - scene.dragStart.y) >= 10) return;
+            scene.isDragging = false;
+            var piNow = state && state.primaryIndustry ? state.primaryIndustry : null;
+            if (!piNow) return;
+            var cPct = Math.min(100, Math.round(piNow.cropProgress || 0));
+            var fert = Math.round(piNow.soilFertility || 0);
+            var msg = '개간 농지 · 성장 ' + cPct + '% · 비옥도 ' + fert + '%';
+            scene.spawnFloat(fc.x, fc.y - 38, '🌾 ' + msg, '#e9f5db');
+            var toast = $('event-toast');
+            if (toast) {
+              toast.textContent = '🌾 ' + msg;
+              toast.classList.remove('hidden');
+            }
           });
-          var fLabel = scene.add.text(0, 22, '0%', {
+          var fLabel = scene.add.text(0, 42, '0%', {
             fontSize: '10px',
             fontFamily: 'Pretendard, Malgun Gothic, sans-serif',
             color: '#e9f5db',
             stroke: '#10181d',
             strokeThickness: 3
           }).setOrigin(0.5);
-          fCont.add([fBed, fFurrow]);
-          fCrops.forEach(function (c) { fCont.add(c); });
-          fCont.add(fLabel);
-          scene.farmPlotNodes.push({ container: fCont, crops: fCrops, label: fLabel, x: fc.x, y: fc.y });
+          fCont.add([fSprite, fLabel]);
+          scene.farmPlotNodes.push({ container: fCont, sprite: fSprite, label: fLabel, x: fc.x, y: fc.y });
         });
 
         // 모닥불 야간 빛무리
@@ -4940,19 +4961,21 @@
             });
           }
 
-          // 태풍 소용돌이 액터 활성화 동기화
+          // 개간 농지(밭) 4단계 픽셀 아트 프레임 동기화
           if (scene.farmPlotNodes && st.primaryIndustry) {
             var piSync = st.primaryIndustry;
             var cropPct = Math.min(100, Math.round(piSync.cropProgress || 0));
-            var cropGlyph = (st.activeWeather === WEATHER_TYPES.DROUGHT || st.activeWeather === WEATHER_TYPES.TYPHOON)
-              ? '🥀'
-              : (cropPct >= 85 ? '🌾' : (cropPct >= 40 ? '🌿' : '🌱'));
+            var farmFrame = (st.activeWeather === WEATHER_TYPES.DROUGHT || st.activeWeather === WEATHER_TYPES.TYPHOON)
+              ? 3
+              : (cropPct >= 85 ? 2 : (cropPct >= 40 ? 1 : 0));
             scene.farmPlotNodes.forEach(function (fn, idx) {
               var vis = idx < (piSync.farmPlots || 0);
               fn.container.setVisible(vis);
               if (vis) {
-                fn.crops.forEach(function (c) { c.setText(cropGlyph); });
-                fn.label.setText(cropPct + '% · ' + Math.round(piSync.soilFertility || 0));
+                if (fn.sprite && fn.sprite.texture && fn.sprite.texture.key === 'sprites_farm') {
+                  fn.sprite.setFrame(farmFrame);
+                }
+                fn.label.setText(cropPct + '%');
               }
             });
             if ((piSync.totalHarvests || 0) > (scene.lastHarvestCount || 0)) {
