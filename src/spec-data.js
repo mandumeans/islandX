@@ -237,7 +237,7 @@
     "dailyWaterPerAdult": 1.2,
     "dailyFoodPerChild": 0.5,
     "dailyWaterPerChild": 0.6,
-    "initialCampfire": 70,
+    "initialCampfire": 0,
     "dailyCampfireDecay": 12,
     "campfireWoodFuel": 3,
     "campfireRestorePerWood": 10,
@@ -4303,7 +4303,7 @@
     "repairPerBuilder": 25,
     "repairWoodCost": 3,
     "emergencyRepairNoWood": 12,
-    "facilities": [
+      "facilities": [
       {
         "id": "coast_food_rack",
         "name": "해변 식량 건조대",
@@ -4382,6 +4382,36 @@
         "capacities": { "wood": 60, "stone": 90, "food": 50, "water": 50, "weapons": 14 }
       }
     ]
+  },
+  "earlyAdaptation": {
+    "fireBaseSuccessChance": 0.06,
+    "fireDexScale": 0.025,
+    "fireAttemptBonusPerFail": 0.09,
+    "fireRainPenaltyMult": 0.45,
+    "fireMaxFailsBeforeGuarantee": 6,
+    "fireInitialLitLevel": 58,
+    "fireWoodWasteOnFail": 2,
+    "fireMilestoneStressRelief": 12,
+    "fireMilestoneFaithGain": 5,
+    "shelterGoal": 100,
+    "shelterBuildBaseChance": 0.28,
+    "shelterBuildDexScale": 0.032,
+    "shelterBaseDailyProgress": 22,
+    "shelterFumbleProgress": 6,
+    "shelterCollapseBaseChance": 0.42,
+    "shelterCollapseDexReduce": 0.022,
+    "shelterMaxCollapses": 3,
+    "shelterCollapseProgressLoss": 28,
+    "shelterCollapseWoodLoss": 3,
+    "shelterMilestoneStressRelief": 10,
+    "shelterMilestoneFatigueRelief": 12,
+    "shelterMilestoneFaithGain": 4,
+    "initialWorkMult": 0.72,
+    "dailySkillGain": 7,
+    "milestoneSkillGain": 22,
+    "mishapSkillGain": 6,
+    "clumsyMishapDailyChance": 0.22,
+    "unlitEarlyColdDays": 6
   }
 };
 });

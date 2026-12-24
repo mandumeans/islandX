@@ -859,6 +859,23 @@
         };
       }),
       lastTyphoonStrikeSeq: 0,
+      earlyMilestones: {
+        fireLit: false,
+        fireAttempts: 0,
+        fireLitDay: null,
+        fireStarterName: null,
+        fireStarterDex: 0,
+        shelterBuilt: false,
+        shelterProgress: 0,
+        shelterCollapses: 0,
+        shelterFailCount: 0,
+        shelterBuiltDay: null,
+        shelterBuilderName: null,
+        shelterBuilderDex: 0,
+        wildernessSkill: 0,
+        mishapCount: 0,
+        lastMilestoneSeq: 0
+      },
       nextVoteDay: Spec.votingRules.firstVoteDay,
       nextElectionDay: Spec.regimes.REPUBLIC.electionIntervalDays,
       leaderId: null,
@@ -966,7 +983,7 @@
     }
 
     updatePoliticalLeadership(state);
-    addLog(state, 'START', '난파 해변에 생존자 10명이 모였습니다. 해변과 숲에서 목재·덩굴을 모아 1단계 기반을 다지세요.', ZONES.COAST);
+    addLog(state, 'START', '난파 해변에 문명인 10명이 떠밀려 왔습니다. 불도 지붕도 없는 맨손 상태에서 살아남아야 합니다.', ZONES.COAST);
     clampAllState(state);
     return state;
   }
@@ -1663,6 +1680,275 @@
     return strikes;
   }
 
+  function getWildernessWorkMult(state) {
+    if (!state || !state.earlyMilestones) return 1.0;
+    var cfg = Spec.earlyAdaptation || {};
+    var base = typeof cfg.initialWorkMult === 'number' ? cfg.initialWorkMult : 0.72;
+    var skill = clamp(state.earlyMilestones.wildernessSkill || 0, 0, 100);
+    return base + (1.0 - base) * (skill / 100);
+  }
+
+  function computeFireChance(state, v) {
+    var em = (state && state.earlyMilestones) || { fireAttempts: 0 };
+    var cfg = Spec.earlyAdaptation || {};
+    if ((em.fireAttempts || 0) >= (cfg.fireMaxFailsBeforeGuarantee || 6)) return 1.0;
+    var dex = (v && v.stats && v.stats.dexterity) || 8;
+    var c = (cfg.fireBaseSuccessChance || 0.06)
+      + (dex - 5) * (cfg.fireDexScale || 0.025)
+      + (em.fireAttempts || 0) * (cfg.fireAttemptBonusPerFail || 0.09);
+    if (v && hasTrait(v, 'NIMBLE_HANDS')) c += 0.10;
+    if (v && hasTrait(v, 'INVENTIVE')) c += 0.08;
+    if (v && hasTrait(v, 'CLUMSY')) c -= 0.08;
+    if (state && (state.activeWeather === WEATHER_TYPES.RAIN || state.activeWeather === WEATHER_TYPES.TYPHOON)) {
+      c *= (cfg.fireRainPenaltyMult || 0.45);
+    }
+    return clamp(c, 0.04, 0.96);
+  }
+
+  function computeShelterBuildChance(state, v) {
+    var em = (state && state.earlyMilestones) || { shelterFailCount: 0 };
+    var cfg = Spec.earlyAdaptation || {};
+    var dex = (v && v.stats && v.stats.dexterity) || 8;
+    var c = (cfg.shelterBuildBaseChance || 0.28)
+      + (dex - 5) * (cfg.shelterBuildDexScale || 0.032)
+      + (em.shelterFailCount || 0) * 0.06;
+    if (v && hasTrait(v, 'NIMBLE_HANDS')) c += 0.12;
+    if (v && hasTrait(v, 'INVENTIVE')) c += 0.06;
+    if (v && hasTrait(v, 'CLUMSY')) c -= 0.12;
+    if (state && (state.activeWeather === WEATHER_TYPES.RAIN || state.activeWeather === WEATHER_TYPES.TYPHOON)) {
+      c *= 0.65;
+    }
+    return clamp(c, 0.14, 0.92);
+  }
+
+  function computeShelterCollapseChance(state, v) {
+    var cfg = Spec.earlyAdaptation || {};
+    var dex = (v && v.stats && v.stats.dexterity) || 8;
+    var c = (cfg.shelterCollapseBaseChance || 0.42) - (dex - 5) * (cfg.shelterCollapseDexReduce || 0.022);
+    if (v && hasTrait(v, 'CLUMSY')) c += 0.12;
+    if (v && hasTrait(v, 'NIMBLE_HANDS')) c -= 0.10;
+    return clamp(c, 0.10, 0.58);
+  }
+
+  function handleEarlyFireStruggle(state, rng) {
+    if (!state || !state.earlyMilestones) return;
+    var em = state.earlyMilestones;
+    if (!em.fireLit && state.campfire >= 40) {
+      em.fireLit = true;
+      if (em.fireLitDay === null) em.fireLitDay = state.day;
+      return;
+    }
+    if (em.fireLit) return;
+
+    var cfg = Spec.earlyAdaptation || {};
+    var candidates = getAliveVillagers(state).filter(function (v) {
+      return v.lifeStage !== LIFE_STAGES.CHILD
+        && !v.isFeral
+        && !v.isQuarantined
+        && v.tribe !== TRIBE_TYPES.REBEL_TRIBE;
+    });
+    if (candidates.length === 0) return;
+
+    candidates.sort(function (a, b) {
+      var aP = (a.role === ROLE_TYPES.WOODCUTTER || a.role === ROLE_TYPES.BUILDER || a.role === ROLE_TYPES.CRAFTER) ? 1 : 0;
+      var bP = (b.role === ROLE_TYPES.WOODCUTTER || b.role === ROLE_TYPES.BUILDER || b.role === ROLE_TYPES.CRAFTER) ? 1 : 0;
+      if (aP !== bP) return bP - aP;
+      return (b.stats.dexterity || 0) - (a.stats.dexterity || 0);
+    });
+    var starter = candidates[0];
+    var helper = candidates.length > 1 ? candidates[1] : null;
+    starter.zone = state.mainCampZone;
+    starter.activity = 'MAKE_FIRE';
+    if (helper) {
+      helper.zone = state.mainCampZone;
+      helper.activity = 'MAKE_FIRE';
+    }
+
+    var chance = computeFireChance(state, starter);
+
+    if (rng() < chance) {
+      em.fireLit = true;
+      em.fireLitDay = state.day;
+      em.fireStarterName = starter.name;
+      em.fireStarterDex = starter.stats.dexterity || 8;
+      em.wildernessSkill = clamp((em.wildernessSkill || 0) + (cfg.milestoneSkillGain || 22), 0, 100);
+      em.lastMilestoneSeq = (em.lastMilestoneSeq || 0) + 1;
+      state.campfire = cfg.fireInitialLitLevel || 58;
+      var colonyAlive = getAliveVillagers(state).filter(function (v) { return v.tribe !== TRIBE_TYPES.REBEL_TRIBE; });
+      for (var ci = 0; ci < colonyAlive.length; ci++) {
+        applyStressDelta(colonyAlive[ci], -(cfg.fireMilestoneStressRelief || 12), 1.0);
+        colonyAlive[ci].faith = clamp(colonyAlive[ci].faith + (cfg.fireMilestoneFaithGain || 5), 0, 100);
+      }
+      var winLine = '붙었다!! 드디어 불이 붙었어!! 다들 이리 와!';
+      starter.speechBubble = { text: winLine, mood: 'HAPPY', targetId: null, day: state.day, priority: 'HIGH' };
+      recordThought(state, starter, 'SPEECH', winLine, 'HAPPY');
+      addLog(state, 'MILESTONE', '🔥 ' + (em.fireAttempts + 1) + '번의 시도 끝에 ' + starter.name + '(솜씨 ' + em.fireStarterDex + ')이(가) 마침내 첫 모닥불을 피워냈습니다! (전원 스트레스 -12, 신앙 +5)', state.mainCampZone);
+    } else {
+      em.fireAttempts += 1;
+      em.wildernessSkill = clamp((em.wildernessSkill || 0) + (cfg.mishapSkillGain || 6), 0, 100);
+      var waste = Math.min(state.resources.wood || 0, cfg.fireWoodWasteOnFail || 2);
+      state.resources.wood = Math.max(0, (state.resources.wood || 0) - waste);
+      starter.fatigue = clamp(starter.fatigue + 8, 0, 100);
+      applyStressDelta(starter, 4, 1.0);
+      var failLines = [
+        '손바닥에 물집만 잡혔어… 라이터 하나가 이렇게 그리울 줄이야.',
+        '연기만 매캐하게 나고 불씨가 안 붙어! 젖은 나무라 그런가?',
+        '부싯돌을 아무리 쳐도 불꽃이 튀다 꺼지네… 콜록콜록!',
+        '영상에선 쉬워 보였는데 나무를 비벼서 불을 어떻게 피워?!'
+      ];
+      var fLine = pickOne(rng, failLines);
+      starter.speechBubble = { text: fLine, mood: 'ANGRY', targetId: null, day: state.day, priority: 'HIGH' };
+      recordThought(state, starter, 'SPEECH', fLine, 'ANGRY');
+      addLog(state, 'FIRE_STRUGGLE', '💨 ' + starter.name + '(솜씨 ' + (starter.stats.dexterity || 8) + ')의 불 피우기 실패(' + em.fireAttempts + '차) — 연기만 피어올랐습니다.' + (waste > 0 ? ' (목재 -' + waste + ')' : ''), state.mainCampZone);
+    }
+  }
+
+  function handleEarlyShelterStruggle(state, rng) {
+    if (!state || !state.earlyMilestones || state.earlyMilestones.shelterBuilt) return;
+    var em = state.earlyMilestones;
+    var cfg = Spec.earlyAdaptation || {};
+    var isRain = state.activeWeather === WEATHER_TYPES.RAIN || state.activeWeather === WEATHER_TYPES.TYPHOON;
+    var colonyAlive = getAliveVillagers(state).filter(function (v) { return v.tribe !== TRIBE_TYPES.REBEL_TRIBE; });
+    for (var ni = 0; ni < colonyAlive.length; ni++) {
+      colonyAlive[ni].fatigue = clamp(colonyAlive[ni].fatigue + (isRain ? 6 : 3), 0, 100);
+      applyStressDelta(colonyAlive[ni], isRain ? 3 : 1.5, 1.0);
+    }
+
+    var candidates = colonyAlive.filter(function (v) {
+      return v.lifeStage !== LIFE_STAGES.CHILD && !v.isFeral && !v.isQuarantined;
+    });
+    if (candidates.length === 0) return;
+
+    var nonFire = candidates.filter(function (v) { return v.activity !== 'MAKE_FIRE'; });
+    var pool = nonFire.length > 0 ? nonFire : candidates;
+    pool.sort(function (a, b) {
+      var aP = (a.role === ROLE_TYPES.BUILDER || a.role === ROLE_TYPES.WOODCUTTER || a.role === ROLE_TYPES.UNASSIGNED) ? 1 : 0;
+      var bP = (b.role === ROLE_TYPES.BUILDER || b.role === ROLE_TYPES.WOODCUTTER || b.role === ROLE_TYPES.UNASSIGNED) ? 1 : 0;
+      if (aP !== bP) return bP - aP;
+      return (b.stats.dexterity || 0) - (a.stats.dexterity || 0);
+    });
+    var builder = pool[0];
+    var helper = pool.length > 1 ? pool[1] : null;
+    builder.zone = state.mainCampZone;
+    builder.activity = 'BUILD_SHELTER';
+
+    var woodUse = Math.min(state.resources.wood || 0, 2);
+    state.resources.wood = Math.max(0, (state.resources.wood || 0) - woodUse);
+
+    var goal = cfg.shelterGoal || 100;
+    var buildChance = computeShelterBuildChance(state, builder);
+    var buildRoll = rng();
+    if (buildRoll >= buildChance) {
+      if (em.shelterProgress >= 20 && em.shelterProgress < 95 && em.shelterCollapses < (cfg.shelterMaxCollapses || 3) && rng() < computeShelterCollapseChance(state, builder)) {
+        em.shelterCollapses += 1;
+        em.shelterFailCount = (em.shelterFailCount || 0) + 1;
+        em.shelterProgress = Math.max(10, em.shelterProgress - (cfg.shelterCollapseProgressLoss || 28));
+        em.wildernessSkill = clamp((em.wildernessSkill || 0) + (cfg.mishapSkillGain || 6), 0, 100);
+        var cwLoss = Math.min(state.resources.wood || 0, cfg.shelterCollapseWoodLoss || 3);
+        state.resources.wood = Math.max(0, (state.resources.wood || 0) - cwLoss);
+        builder.health -= 3;
+        builder.lastDamageCause = '임시 거처 붕괴 타박상';
+        applyStressDelta(builder, 5, 1.0);
+        var cLines = [
+          '와르르—! 밧줄 매듭이 풀려서 기둥이 통째로 무너졌어!',
+          '아이고 내 발등! 설계도 없이 세웠더니 바닷바람에 날아가네…',
+          '지붕 잎사귀가 죄다 무너졌어! 처음부터 다시 엮어야겠어.'
+        ];
+        var cLine = pickOne(rng, cLines);
+        builder.speechBubble = { text: cLine, mood: 'ANGRY', targetId: null, day: state.day, priority: 'HIGH' };
+        recordThought(state, builder, 'SPEECH', cLine, 'ANGRY');
+        addLog(state, 'SHELTER_STRUGGLE', '🪵💥 ' + builder.name + '(솜씨 ' + (builder.stats.dexterity || 8) + ')이(가) 세우던 임시 거처가 삐걱거리다 무너졌습니다! (진행도 ' + em.shelterProgress + '% ' + (cwLoss > 0 ? '· 목재 -' + cwLoss : '') + ')', state.mainCampZone);
+        return;
+      }
+      em.shelterFailCount = (em.shelterFailCount || 0) + 1;
+      em.shelterProgress = Math.min(goal - 5, em.shelterProgress + (cfg.shelterFumbleProgress || 6));
+      em.wildernessSkill = clamp((em.wildernessSkill || 0) + (cfg.mishapSkillGain || 6), 0, 100);
+      var fWood = Math.min(state.resources.wood || 0, 1);
+      state.resources.wood = Math.max(0, (state.resources.wood || 0) - fWood);
+      applyStressDelta(builder, 2, 1.0);
+      var fumbleLines = [
+        '매듭이 자꾸 미끄러져… 손재주가 없어서 몇 번을 다시 묶는지 모르겠네.',
+        '기둥 각도가 안 맞아서 반나절을 날렸어…'
+      ];
+      var fmLine = pickOne(rng, fumbleLines);
+      builder.speechBubble = { text: fmLine, mood: 'ANGRY', targetId: null, day: state.day, priority: 'NORMAL' };
+      recordThought(state, builder, 'SPEECH', fmLine, 'ANGRY');
+      addLog(state, 'SHELTER_STRUGGLE', '🪵 ' + builder.name + '(솜씨 ' + (builder.stats.dexterity || 8) + ')의 거처 작업이 서툴러 더디게 진행되었습니다. (진행도 ' + em.shelterProgress + '%)', state.mainCampZone);
+      return;
+    }
+
+    var gain = Math.round((cfg.shelterBaseDailyProgress || 22) * (0.75 + (builder.stats.dexterity || 8) * 0.025 + (builder.stats.strength || 8) * 0.015 + (helper ? 0.30 : 0)));
+    em.shelterProgress = Math.min(goal, em.shelterProgress + gain);
+    if (em.shelterProgress >= goal) {
+      em.shelterBuilt = true;
+      em.shelterBuiltDay = state.day;
+      em.shelterBuilderName = builder.name;
+      em.shelterBuilderDex = builder.stats.dexterity || 8;
+      em.wildernessSkill = clamp((em.wildernessSkill || 0) + (cfg.milestoneSkillGain || 22), 0, 100);
+      em.lastMilestoneSeq = (em.lastMilestoneSeq || 0) + 1;
+      for (var bi = 0; bi < colonyAlive.length; bi++) {
+        applyStressDelta(colonyAlive[bi], -(cfg.shelterMilestoneStressRelief || 10), 1.0);
+        colonyAlive[bi].fatigue = clamp(colonyAlive[bi].fatigue - (cfg.shelterMilestoneFatigueRelief || 12), 0, 100);
+        colonyAlive[bi].faith = clamp(colonyAlive[bi].faith + (cfg.shelterMilestoneFaithGain || 4), 0, 100);
+      }
+      var sLine = '삐뚤빼뚤하지만 드디어 비바람 피할 첫 지붕이 생겼어!';
+      builder.speechBubble = { text: sLine, mood: 'HAPPY', targetId: null, day: state.day, priority: 'HIGH' };
+      recordThought(state, builder, 'SPEECH', sLine, 'HAPPY');
+      addLog(state, 'MILESTONE', '🛖 ' + (em.shelterCollapses > 0 ? em.shelterCollapses + '번의 붕괴 끝에 ' : '') + builder.name + '(솜씨 ' + em.shelterBuilderDex + ')이(가) 드디어 첫 임시 거처를 완성했습니다! (전원 스트레스 -10, 피로 -12)', state.mainCampZone);
+    }
+  }
+
+  function handleEarlyClumsyMishap(state, rng) {
+    if (!state || !state.earlyMilestones) return;
+    var em = state.earlyMilestones;
+    var cfg = Spec.earlyAdaptation || {};
+    em.wildernessSkill = clamp((em.wildernessSkill || 0) + (cfg.dailySkillGain || 7), 0, 100);
+    if (em.wildernessSkill >= 65 || state.day > 7) return;
+    if (rng() >= (cfg.clumsyMishapDailyChance || 0.22)) return;
+
+    var pool = getAliveVillagers(state).filter(function (v) {
+      return v.lifeStage !== LIFE_STAGES.CHILD
+        && !v.isFeral
+        && !v.isQuarantined
+        && v.tribe !== TRIBE_TYPES.REBEL_TRIBE
+        && v.activity !== 'MAKE_FIRE'
+        && v.activity !== 'BUILD_SHELTER';
+    });
+    if (pool.length === 0) return;
+    var v = pickOne(rng, pool);
+    em.mishapCount = (em.mishapCount || 0) + 1;
+    em.wildernessSkill = clamp(em.wildernessSkill + (cfg.mishapSkillGain || 6), 0, 100);
+
+    var msg = '';
+    var bubble = '';
+    if (v.role === ROLE_TYPES.WOODCUTTER) {
+      state.resources.wood = Math.max(0, (state.resources.wood || 0) - 1);
+      bubble = '생나무가 이렇게 질긴 줄 몰랐네… 손바닥 다 까졌어.';
+      msg = '🩹 ' + v.name + '이(가) 서툰 도끼질로 손에 물집이 잡혔습니다. (목재 -1)';
+    } else if (v.role === ROLE_TYPES.FORAGER) {
+      v.health -= 3;
+      v.lastDamageCause = '쓴 열매 배탈';
+      bubble = '이 열매 먹어도 되는 건가? 아… 엄청 쓰네…';
+      msg = '🤢 ' + v.name + '이(가) 설익은 야생 열매를 먹어 배탈이 났습니다. (체력 -3)';
+    } else if (v.role === ROLE_TYPES.WATER_BEARER) {
+      state.resources.water = Math.max(0, (state.resources.water || 0) - 2);
+      bubble = '돌부리에 걸려서 힘들게 뜬 물을 다 쏟았어!';
+      msg = '💧 ' + v.name + '이(가) 발이 꼬여 식수를 엎질렀습니다. (식수 -2)';
+    } else if (v.role === ROLE_TYPES.BUILDER || v.role === ROLE_TYPES.CRAFTER) {
+      v.health -= 2;
+      v.lastDamageCause = '서툰 작업 타박상';
+      bubble = '앗! 내 엄지! 문명 사회의 전동드릴이 그립다…';
+      msg = '🤕 ' + v.name + '이(가) 서툰 망치질로 엄지를 찧었습니다. (체력 -2)';
+    } else {
+      applyStressDelta(v, 3, 1.0);
+      bubble = '와이파이도, 편의점도, 라이터도 없다니…';
+      msg = '😵 ' + v.name + '이(가) 문명 없는 맨몸 생존에 쩔쩔매고 있습니다.';
+    }
+    v.speechBubble = { text: bubble, mood: 'ANGRY', targetId: null, day: state.day, priority: 'NORMAL' };
+    recordThought(state, v, 'SPEECH', bubble, 'ANGRY');
+    addLog(state, 'ADAPTATION', msg, v.zone || state.mainCampZone);
+  }
+
   function tryAutonomousCrafting(state, v, rng) {
     var recipes = Spec.crafting.recipes;
     var cpCfg = (Spec.crafting && Spec.crafting.craftPower) || { crafterRecipeCost: 5, baseRecipeCost: 8 };
@@ -1690,6 +1976,9 @@
         - recipe.discoveryDifficulty;
       if (rng() > clamp(chance, 0.05, 0.95)) return;
       state.discoveredRecipes.push(recipe.id);
+      if (state.earlyMilestones) {
+        state.earlyMilestones.wildernessSkill = clamp((state.earlyMilestones.wildernessSkill || 0) + 8, 0, 100);
+      }
       setSpeech(state, v, 'monologue', 'craft', 'CRAFT', rng);
       addLog(state, 'CRAFT', josa(v.name, '이/가') + ' 새 조합법 [' + recipe.label + ']' + (function (w) { var c = w.charCodeAt(w.length - 1); return (c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0) ? '을' : '를'; })(recipe.label) + ' 발견했습니다!', v.zone);
     }
@@ -4773,9 +5062,9 @@
       updatePoliticalLeadership(state);
     }
 
-    // 모닥불 감소 및 자동 연료 보충
+    // 모닥불 감소 및 자동 연료 보충 (첫 불 피우기 완료 이후에만 자동 장작 투입)
     state.campfire = clamp(state.campfire - Spec.survival.dailyCampfireDecay * weather.campfireDecayMult, 0, 100);
-    if (state.campfire < 55 && state.resources.wood >= Spec.survival.campfireWoodFuel) {
+    if ((!state.earlyMilestones || state.earlyMilestones.fireLit) && state.campfire < 55 && state.resources.wood >= Spec.survival.campfireWoodFuel) {
       var burn = Math.min(Spec.survival.campfireWoodFuel, Math.ceil((70 - state.campfire) / Spec.survival.campfireRestorePerWood));
       if (state.resources.wood >= burn && burn > 0) {
         state.resources.wood -= burn;
@@ -4852,10 +5141,13 @@
       }
 
       if (state.campfire < Spec.survival.campfireColdThreshold) {
-        v.health -= Spec.survival.campfireColdHealthLoss * getTraitMult(v, 'healthLossMult', 1.0);
-        v.lastDamageCause = '저체온(모닥불 꺼짐)';
-        applyStressDelta(v, Spec.survival.campfireColdStress, 1.0);
-        v.lastGrievance = '모닥불 한기';
+        var earlyUnlitGrace = state.earlyMilestones && !state.earlyMilestones.fireLit && state.day <= ((Spec.earlyAdaptation && Spec.earlyAdaptation.unlitEarlyColdDays) || 4);
+        var coldDmg = earlyUnlitGrace ? 1 : Spec.survival.campfireColdHealthLoss;
+        var coldStr = earlyUnlitGrace ? 3 : Spec.survival.campfireColdStress;
+        v.health -= coldDmg * getTraitMult(v, 'healthLossMult', 1.0);
+        v.lastDamageCause = earlyUnlitGrace ? '밤바다 한기(불 없음)' : '저체온(모닥불 꺼짐)';
+        applyStressDelta(v, coldStr, 1.0);
+        v.lastGrievance = earlyUnlitGrace ? '불 없는 밤의 추위' : '모닥불 한기';
       }
       if (v.id !== state.leaderId && regimeSpec.dailyNonLeaderStress > 0) {
         applyStressDelta(v, regimeSpec.dailyNonLeaderStress * getConflictIntensity(state), 1.0);
@@ -5040,6 +5332,7 @@
       var roleSpec = Spec.roles[effectiveRole];
       var workMult = regimeSpec.workSpeedMult
         * weather.outdoorWorkMult
+        * getWildernessWorkMult(state)
         * getTraitMult(wv, 'workMult', 1.0)
         * (wv.lifeStage === LIFE_STAGES.ELDER ? Spec.lifecycle.elderWorkMult : 1.0)
         * (wv.rebellionStage !== REBELLION_STAGES.NONE ? Spec.rebellion.sabotageWorkMult : 1.0)
@@ -5086,11 +5379,12 @@
       if (out.hide) addResource(state, 'hide', out.hide * workMult);
       var repairedThisTurn = false;
       if (out.techWork) {
+        var earlyTechMult = (state.earlyMilestones && (!state.earlyMilestones.fireLit || !state.earlyMilestones.shelterBuilt)) ? 0.55 : 1.0;
         if (effectiveRole === ROLE_TYPES.BUILDER && getMostDamagedStorage(state)) {
           repairedThisTurn = repairDamagedStorages(state, wv);
-          addTechWork(state, state.priorityBranch, out.techWork * 0.5 * (1 + wv.stats.dexterity * 0.07) * workMult);
+          addTechWork(state, state.priorityBranch, out.techWork * 0.5 * earlyTechMult * (1 + wv.stats.dexterity * 0.07) * workMult);
         } else {
-          addTechWork(state, state.priorityBranch, out.techWork * (1 + wv.stats.dexterity * 0.07) * workMult);
+          addTechWork(state, state.priorityBranch, out.techWork * earlyTechMult * (1 + wv.stats.dexterity * 0.07) * workMult);
         }
       }
       var cpGainCfg = (Spec.crafting && Spec.crafting.craftPower) || { crafterDailyGain: 6.5, helperDailyGain: 0.7 };
@@ -5120,6 +5414,11 @@
         }
       }
     }
+
+    // v2.11: 문명인 야생 적응기 — 첫 불 피우기 / 첫 임시 거처 / 서툰 실수
+    handleEarlyFireStruggle(state, rng);
+    handleEarlyShelterStruggle(state, rng);
+    handleEarlyClumsyMishap(state, rng);
 
     // 치안관 효과 적용
     if (peacekeeperCount > 0) {
@@ -5913,6 +6212,10 @@
     getStorageCapacity: getStorageCapacity,
     getStorageCapacities: getStorageCapacities,
     addResource: addResource,
-    resolveTyphoonDestruction: resolveTyphoonDestruction
+    resolveTyphoonDestruction: resolveTyphoonDestruction,
+    getWildernessWorkMult: getWildernessWorkMult,
+    computeFireChance: computeFireChance,
+    computeShelterBuildChance: computeShelterBuildChance,
+    computeShelterCollapseChance: computeShelterCollapseChance
   });
 });

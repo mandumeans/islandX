@@ -372,6 +372,7 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   const rng = Engine.createRng(6202);
   let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
   s.resources.food = 300; s.resources.water = 300; s.resources.wood = 40;
+  s.campfire = 70; s.earlyMilestones.fireLit = true; s.earlyMilestones.shelterBuilt = true;
   // 3명의 과격 성인 레지스탕스 배치 -> 독립 부족 선언 확인
   for (let i = 0; i < 3; i++) {
     s.villagers[i].faction = Types.FACTION_TYPES.RESISTANCE;
@@ -623,6 +624,7 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
   s.civStage = Types.CIVILIZATION_STAGES.FACTION_ERA;
   s.resources.food = 250; s.resources.water = 250; s.resources.wood = 40; s.campfire = 80;
+  s.earlyMilestones.fireLit = true; s.earlyMilestones.shelterBuilt = true;
   // (a) 온건 반항(stress 85, faith 16, 1명)은 COLONY 유지 + 비과격화 + 단독 전면전 금지
   const mild = s.villagers[0];
   mild.role = ROLE_TYPES.WOODCUTTER;
@@ -639,6 +641,7 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   const rngB = Engine.createRng(24002);
   let sB = Engine.createInitialState(REGIME_TYPES.AUTOCRACY, rngB);
   sB.resources.food = 250; sB.resources.water = 250; sB.resources.wood = 80; sB.campfire = 80;
+  sB.earlyMilestones.fireLit = true; sB.earlyMilestones.shelterBuilt = true;
   for (let i = 0; i < 3; i++) {
     sB.villagers[i].faction = Types.FACTION_TYPES.RESISTANCE;
     sB.villagers[i].rebellionStage = Types.REBELLION_STAGES.RESISTANCE;
@@ -849,6 +852,7 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   sB.nextVoteDay = 1;
   sB.day = 1;
   sB.resources.food = 250; sB.resources.water = 250; sB.resources.wood = 80; sB.campfire = 80;
+  sB.earlyMilestones.fireLit = true; sB.earlyMilestones.shelterBuilt = true;
   sB = Engine.dispatch(sB, { type: ACTION_TYPES.TICK }, rngB);
   assert(!sB.activeVote || sB.activeVote.agendaId !== 'agenda_palace_tax', 'agenda_palace_tax must not open before FACTION_ERA');
 
@@ -1017,4 +1021,54 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   console.log('[PASS] 26. v2.10 (typhoon destroys storage & stored resources, builder auto-repair)');
 }
 
-console.log('\nALL 26 ENGINE UNIT TESTS PASSED!');
+// 27. v2.11: 문명인의 야생 적응기 — 첫 불 피우기, 임시 거처 붕괴/완공, 숙련도 성장
+{
+  const rng = Engine.createRng(31001);
+  let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
+  assert.strictEqual(s.campfire, 0, 'Initial campfire must start unlit (0)');
+  assert.strictEqual(s.earlyMilestones.fireLit, false, 'fireLit must start false');
+  assert.strictEqual(s.earlyMilestones.shelterBuilt, false, 'shelterBuilt must start false');
+  assert.strictEqual(s.earlyMilestones.wildernessSkill, 0, 'wildernessSkill must start at 0');
+  const startMult = Engine.getWildernessWorkMult(s);
+  assert(startMult < 0.8, 'Early wilderness workMult must start clumsy (< 0.8), got ' + startMult);
+
+  s.resources.food = 75;
+  s.resources.water = 75;
+  s.resources.wood = 40;
+  s.nextVoteDay = 99;
+  for (let d = 0; d < 18; d++) {
+    s = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
+    if (s.activeVote) s = Engine.dispatch(s, { type: ACTION_TYPES.RESOLVE_VOTE, payload: { optionId: s.activeVote.winningOptionId } }, rng);
+    if (s.phase === GAME_PHASES.PAUSED_BIRTH) s = Engine.dispatch(s, { type: ACTION_TYPES.RESOLVE_BIRTH, payload: { name: '아기', selectedTraitIds: [] } }, rng);
+    if (s.phase === GAME_PHASES.ENDED) break;
+  }
+  assert.strictEqual(s.earlyMilestones.fireLit, true, 'First fire must be lit within 18 days of struggle');
+  assert.strictEqual(s.earlyMilestones.shelterBuilt, true, 'First shelter must be built within 18 days');
+  assert(s.logs.some(l => l.type === 'MILESTONE'), 'Milestone logs must be recorded');
+  assert(Engine.getWildernessWorkMult(s) > startMult, 'Wilderness workMult must improve as survivors adapt');
+  console.log('[PASS] 27. v2.11 (early unlit fire struggle, shelter build, wilderness skill ramp: ' + startMult.toFixed(2) + ' -> ' + Engine.getWildernessWorkMult(s).toFixed(2) + ')');
+}
+
+// 28. v2.12: 솜씨(dexterity) & 손재주/덜렁이 형질 기반 불 피우기·거처 짓기·붕괴 확률 검증
+{
+  const rng = Engine.createRng(32001);
+  const s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
+  const nimble = Object.assign({}, s.villagers[0], { stats: { strength: 10, dexterity: 16, charisma: 10, willpower: 10 }, traits: ['NIMBLE_HANDS'] });
+  const clumsy = Object.assign({}, s.villagers[1], { stats: { strength: 10, dexterity: 6, charisma: 10, willpower: 10 }, traits: ['CLUMSY'] });
+
+  const fireNimble = Engine.computeFireChance(s, nimble);
+  const fireClumsy = Engine.computeFireChance(s, clumsy);
+  assert(fireNimble > fireClumsy + 0.25, 'Nimble survivor must have much higher fire chance (' + fireNimble + ' vs ' + fireClumsy + ')');
+
+  const buildNimble = Engine.computeShelterBuildChance(s, nimble);
+  const buildClumsy = Engine.computeShelterBuildChance(s, clumsy);
+  assert(buildNimble > buildClumsy + 0.30, 'Nimble survivor must have much higher shelter build chance (' + buildNimble + ' vs ' + buildClumsy + ')');
+
+  const colNimble = Engine.computeShelterCollapseChance(s, nimble);
+  const colClumsy = Engine.computeShelterCollapseChance(s, clumsy);
+  assert(colNimble < colClumsy - 0.25, 'Nimble survivor must have much lower shelter collapse risk (' + colNimble + ' vs ' + colClumsy + ')');
+
+  console.log('[PASS] 28. v2.12 (dexterity-driven probabilities: fire ' + fireClumsy.toFixed(2) + '->' + fireNimble.toFixed(2) + ', build ' + buildClumsy.toFixed(2) + '->' + buildNimble.toFixed(2) + ', collapse ' + colClumsy.toFixed(2) + '->' + colNimble.toFixed(2) + ')');
+}
+
+console.log('\nALL 28 ENGINE UNIT TESTS PASSED!');

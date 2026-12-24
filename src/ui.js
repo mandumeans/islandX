@@ -126,6 +126,8 @@
     FIGHT: '⚔',
     REPAIR_STORAGE: '🔨',
     STORAGE_FULL: '📦',
+    MAKE_FIRE: '🔥',
+    BUILD_SHELTER: '🛖',
     IDLE: '👣'
   };
 
@@ -148,6 +150,8 @@
     FIGHT: '⚔ 교전 중',
     REPAIR_STORAGE: '🔨 창고 수리',
     STORAGE_FULL: '📦 저장소 가득',
+    MAKE_FIRE: '🔥 불 피우기',
+    BUILD_SHELTER: '🛖 첫 거처',
     IDLE: '대기'
   };
 
@@ -254,8 +258,9 @@
   var runArchivedForEnding = false;
   var seenDiseaseEpilogues = {};
   var seenRebelCutscene = false;
-      seenDisasterKeys = {};
   var seenDisasterKeys = {};
+  var seenMilestoneKeys = {};
+  var activeMilestoneFocus = null;
   var lastNoticeSeq = 0;
 
   var TRAIT_LABEL_MAP = {};
@@ -351,7 +356,7 @@
     return FRAME_MAP.neutral;
   }
 
-  var USER_POPUP_IDS = ['modal-villager', 'modal-work', 'modal-tech', 'modal-log', 'modal-family', 'modal-disease-epilogue', 'modal-rebel-tribe', 'modal-rebel-cutscene', 'modal-disaster-cutscene'];
+  var USER_POPUP_IDS = ['modal-villager', 'modal-work', 'modal-tech', 'modal-log', 'modal-family', 'modal-disease-epilogue', 'modal-rebel-tribe', 'modal-rebel-cutscene', 'modal-disaster-cutscene', 'modal-milestone-cutscene'];
 
   function isUserPopupOpen() {
     for (var i = 0; i < USER_POPUP_IDS.length; i++) {
@@ -366,6 +371,7 @@
     if ($('modal-disease-epilogue') && $('modal-disease-epilogue').open) return 0;
     if ($('modal-rebel-cutscene') && $('modal-rebel-cutscene').open) return 0;
     if ($('modal-disaster-cutscene') && $('modal-disaster-cutscene').open) return 0;
+    if ($('modal-milestone-cutscene') && $('modal-milestone-cutscene').open) return 0;
     return isUserPopupOpen() ? 0.5 : state.speed;
   }
 
@@ -382,7 +388,7 @@
   }
 
   function closeAllModalsExcept(keepId) {
-    ['modal-regime', 'modal-vote', 'modal-birth', 'modal-defector', 'modal-villager', 'modal-tech', 'modal-work', 'modal-log', 'modal-family', 'modal-disease-epilogue', 'modal-rebel-tribe', 'modal-rebel-cutscene', 'modal-disaster-cutscene', 'modal-raft-launch', 'modal-ending'].forEach(function (id) {
+    ['modal-regime', 'modal-vote', 'modal-birth', 'modal-defector', 'modal-villager', 'modal-tech', 'modal-work', 'modal-log', 'modal-family', 'modal-disease-epilogue', 'modal-rebel-tribe', 'modal-rebel-cutscene', 'modal-disaster-cutscene', 'modal-milestone-cutscene', 'modal-raft-launch', 'modal-ending'].forEach(function (id) {
       if (id !== keepId) hideModal(id);
     });
   }
@@ -400,6 +406,9 @@
     if (action && action.type === ACTION_TYPES.RESTART) {
       seenDiseaseEpilogues = {};
       seenRebelCutscene = false;
+      seenDisasterKeys = {};
+      seenMilestoneKeys = {};
+      activeMilestoneFocus = null;
       lastNoticeSeq = 0;
       lastLoggedDay = -1;
       if ($('humor-notice-bar')) $('humor-notice-bar').classList.add('hidden');
@@ -430,6 +439,7 @@
     showDiseaseEpilogueIfNeeded();
     showRebelCutsceneIfNeeded();
     showDisasterCutsceneIfNeeded();
+    showMilestoneCutsceneIfNeeded();
   }
 
   function handleFeedbackEffects(prevPhase) {
@@ -663,6 +673,12 @@
     }
 
     $('hud-fire').textContent = Math.round(state.campfire);
+    var fireBadge = $('hud-fire') ? $('hud-fire').closest('.badge') : null;
+    if (fireBadge) {
+      var fireUnlit = state.earlyMilestones && !state.earlyMilestones.fireLit && state.campfire <= 0;
+      fireBadge.classList.toggle('fire-unlit', Boolean(fireUnlit));
+      fireBadge.title = fireUnlit ? '아직 첫 불을 피우지 못했습니다' : '모닥불 온도';
+    }
     $('hud-power').textContent = Math.round(state.divinePower);
 
     $('prog-raft').textContent = state.tech.RAFT.stage + '/4';
@@ -2245,6 +2261,71 @@
     showModal('modal-disaster-cutscene');
   }
 
+  function showMilestoneCutsceneIfNeeded() {
+    if (!state || !state.earlyMilestones) return;
+    if (state.phase === GAME_PHASES.ENDED
+      || state.phase === GAME_PHASES.PAUSED_VOTE
+      || state.phase === GAME_PHASES.PAUSED_BIRTH
+      || state.phase === GAME_PHASES.PAUSED_FUNERAL
+      || state.phase === GAME_PHASES.REGIME_SELECT) return;
+    if (($('modal-disaster-cutscene') && $('modal-disaster-cutscene').open)
+      || ($('modal-rebel-cutscene') && $('modal-rebel-cutscene').open)
+      || ($('modal-disease-epilogue') && $('modal-disease-epilogue').open)
+      || ($('modal-milestone-cutscene') && $('modal-milestone-cutscene').open)) return;
+
+    var em = state.earlyMilestones;
+    var cfg = null;
+    if (em.fireLit && em.fireLitDay > 0 && !seenMilestoneKeys.FIRST_FIRE) {
+      seenMilestoneKeys.FIRST_FIRE = true;
+      activeMilestoneFocus = 'FIRE';
+      cfg = {
+        art: Bundle.cutscene_first_fire || null,
+        tag: '🔥 첫 불꽃 점화',
+        title: '어둠을 가른 첫 모닥불',
+        lead: ((em.fireAttempts || 0) + 1) + '번의 시행착오 끝, ' + (em.fireStarterName || '생존자') + '의 손끝에서 마침내 첫 불꽃이 피어올랐습니다.',
+        badges: ['Day ' + em.fireLitDay, '시도 ' + ((em.fireAttempts || 0) + 1) + '회', '솜씨 ' + (em.fireStarterDex || '?'), '스트레스 -12', '신앙 +5']
+      };
+    } else if (em.shelterBuilt && em.shelterBuiltDay > 0 && !seenMilestoneKeys.FIRST_SHELTER) {
+      seenMilestoneKeys.FIRST_SHELTER = true;
+      activeMilestoneFocus = 'SHELTER';
+      cfg = {
+        art: Bundle.cutscene_first_shelter || null,
+        tag: '🛖 첫 거처 완공',
+        title: '바람을 막아준 첫 지붕',
+        lead: (em.shelterCollapses > 0 ? em.shelterCollapses + '번의 붕괴를 딛고 ' : '') + (em.shelterBuilderName || '생존자') + '이(가) 해변에 첫 임시 거처를 세웠습니다.',
+        badges: ['Day ' + em.shelterBuiltDay, '붕괴 ' + (em.shelterCollapses || 0) + '회', '솜씨 ' + (em.shelterBuilderDex || '?'), '스트레스 -10', '피로 -12']
+      };
+    }
+    if (!cfg) return;
+
+    var artWrap = $('milestone-cutscene-art-wrap');
+    var artImg = $('milestone-cutscene-art');
+    if (artWrap && artImg) {
+      if (cfg.art) {
+        artImg.src = cfg.art;
+        artWrap.classList.remove('hidden');
+      } else {
+        artImg.removeAttribute('src');
+        artWrap.classList.add('hidden');
+      }
+    }
+    if ($('milestone-cutscene-tag')) $('milestone-cutscene-tag').textContent = cfg.tag;
+    if ($('milestone-cutscene-title')) $('milestone-cutscene-title').textContent = cfg.title;
+    if ($('milestone-cutscene-lead')) $('milestone-cutscene-lead').textContent = cfg.lead;
+    var bWrap = $('milestone-cutscene-badges');
+    if (bWrap) {
+      bWrap.innerHTML = '';
+      cfg.badges.forEach(function (txt) {
+        var sp = document.createElement('span');
+        sp.className = 'badge';
+        sp.textContent = txt;
+        bWrap.appendChild(sp);
+      });
+    }
+    if (Audio.playGodPower) Audio.playGodPower();
+    showModal('modal-milestone-cutscene');
+  }
+
   function showDiseaseEpilogueIfNeeded() {
     var records = state && Array.isArray(state.diseaseChronicle) ? state.diseaseChronicle : [];
     for (var i = 0; i < records.length; i++) {
@@ -3161,6 +3242,21 @@
         }
       });
     });
+    ['btn-milestone-skip', 'btn-milestone-continue'].forEach(function (id) {
+      if ($(id)) $(id).addEventListener('click', function () {
+        Audio.playClick();
+        hideModal('modal-milestone-cutscene');
+        if (activeScene) {
+          if (activeMilestoneFocus === 'SHELTER') {
+            followedVillagerId = null;
+            activeScene.cameras.main.pan(405, 1005, 420, 'Sine.easeInOut');
+          } else if (activeScene.propFire) {
+            followedVillagerId = null;
+            activeScene.cameras.main.pan(activeScene.propFire.x, activeScene.propFire.y, 420, 'Sine.easeInOut');
+          }
+        }
+      });
+    });
     if ($('btn-rebel-cutscene-open-dip')) {
       $('btn-rebel-cutscene-open-dip').addEventListener('click', function () {
         Audio.playClick();
@@ -3669,8 +3765,8 @@
         if (scene.textures.exists('props')) {
           var defs = [
             // 해변 초기 정비 (저장소 3종은 scene.storageNodes로 통합)
-            { key: 'beach_lean_1', f: pMap.lean_to_tent, x: 405, y: 1005, s: 0.9, cond: function (st) { return st.day >= 2 || st.villagers.some(function (v) { return v.role !== 'UNASSIGNED'; }); } },
-            { key: 'beach_lean_2', f: pMap.lean_to_tent, x: 395, y: 1155, s: 0.88, cond: function (st) { return st.day >= 4; } },
+            { key: 'beach_lean_1', f: pMap.lean_to_tent, x: 405, y: 1005, s: 0.9, cond: function (st) { return st.earlyMilestones ? (st.earlyMilestones.shelterBuilt || st.earlyMilestones.shelterProgress > 0) : (st.day >= 2); } },
+            { key: 'beach_lean_2', f: pMap.lean_to_tent, x: 395, y: 1155, s: 0.88, cond: function (st) { return st.earlyMilestones ? (st.earlyMilestones.shelterBuilt && st.day >= (st.earlyMilestones.shelterBuiltDay || 0) + 2) : (st.day >= 4); } },
             { key: 'beach_tent_1', f: pMap.hide_tent, x: 475, y: 955, s: 0.92, cond: function (st) { return st.day >= 7 || st.discoveredRecipes.length >= 2; } },
             { key: 'beach_tent_2', f: pMap.hide_tent, x: 615, y: 985, s: 0.9, cond: function (st) { return st.day >= 9 || st.discoveredRecipes.length >= 3; } },
             // 내륙 광장 거점 정비 (저장소는 scene.storageNodes로 통합)
@@ -3684,7 +3780,7 @@
           defs.forEach(function (d) {
             if (typeof d.f !== 'number') return;
             var sp = scene.add.sprite(d.x, d.y, 'props', d.f).setScale(0).setDepth(Math.round(d.y / 10)).setVisible(false);
-            scene.growthProps.push({ sprite: sp, targetScale: d.s, cond: d.cond, shown: false });
+            scene.growthProps.push({ key: d.key, sprite: sp, targetScale: d.s, cond: d.cond, shown: false });
           });
         }
 
@@ -4104,6 +4200,18 @@
             n.liveAction = 'FERAL_ROAM';
             return;
           }
+          if (v.activity === 'MAKE_FIRE') {
+            n.targetX = camp.anchorX + (idx % 2 === 0 ? -28 : 28);
+            n.targetY = camp.anchorY + 6;
+            n.liveAction = 'MAKE_FIRE';
+            return;
+          }
+          if (v.activity === 'BUILD_SHELTER') {
+            n.targetX = 405 + (idx % 2 === 0 ? -32 : 32);
+            n.targetY = 1019;
+            n.liveAction = 'BUILD_SHELTER';
+            return;
+          }
           if (v.activity === 'REST') {
             n.targetX = camp.anchorX + (Math.random() - 0.5) * 150;
             n.targetY = camp.anchorY + (Math.random() - 0.5) * 110;
@@ -4211,6 +4319,9 @@
             scene.typhoonActor.lastStrikeSeqPlayed = 0;
             scene.typhoonActor.container.setPosition(-140, 1180).setVisible(false);
           }
+          scene.wasFireLit = Boolean(st.earlyMilestones && st.earlyMilestones.fireLit);
+          scene.wasShelterBuilt = Boolean(st.earlyMilestones && st.earlyMilestones.shelterBuilt);
+          scene.lastShelterCollapses = (st.earlyMilestones && st.earlyMilestones.shelterCollapses) || 0;
           if (scene.nightOverlay) scene.nightOverlay.setFillStyle(0x0b1630, 0);
           if (scene.weatherOverlay) scene.weatherOverlay.setFillStyle(0x000000, 0);
           scene.syncState(st);
@@ -4232,7 +4343,22 @@
           scene.propFire.setPosition(camp.anchorX, camp.anchorY - 12);
           scene.fireGlowOuter.setPosition(camp.anchorX, camp.anchorY - 12);
           scene.fireGlowInner.setPosition(camp.anchorX, camp.anchorY - 12);
-          scene.propFire.setScale(0.5 + (st.campfire / 100) * 0.7);
+          var fireLitNow = st.campfire > 0 && (!st.earlyMilestones || st.earlyMilestones.fireLit || st.campfire >= 20);
+          if (!fireLitNow) {
+            scene.propFire.setTint(0x3a322e).setScale(0.45).setRotation(0);
+          } else {
+            scene.propFire.clearTint();
+            var targetFireScale = 0.5 + (st.campfire / 100) * 0.7;
+            if (scene.wasFireLit === false && st.day > 0) {
+              scene.propFire.setScale(0.35);
+              scene.tweens.add({ targets: scene.propFire, scale: targetFireScale, duration: 520, ease: 'Back.easeOut' });
+              scene.spawnFloat(camp.anchorX, camp.anchorY - 46, '🔥 첫 모닥불!', '#ffd166');
+              if (Audio.playGodPower) Audio.playGodPower();
+            } else {
+              scene.propFire.setScale(targetFireScale);
+            }
+          }
+          scene.wasFireLit = Boolean(fireLitNow);
 
           scene.propWorkshop.setPosition(camp.anchorX + 96, camp.anchorY - 40);
           scene.propWorkshop.setVisible(st.discoveredRecipes.length > 0 || st.civStage !== 'SURVIVAL_DAWN');
@@ -4337,8 +4463,9 @@
           scene.propOmen.setVisible(st.activeWeather === WEATHER_TYPES.BLOOD_MOON);
           if (scene.propRebelTotem) scene.propRebelTotem.setVisible(Boolean(st.rebelTribe && st.rebelTribe.founded));
 
-          // 점진적 캠프/마을 건축물 출현 애니메이션
+          // 점진적 캠프/마을 건축물 출현 애니메이션 (+ 첫 임시 거처 공사중/붕괴/완공 연출)
           if (scene.growthProps) {
+            var emSync = st.earlyMilestones || null;
             scene.growthProps.forEach(function (gp) {
               var shouldShow = Boolean(gp.cond(st));
               if (shouldShow && !gp.shown) {
@@ -4346,13 +4473,35 @@
                 gp.sprite.setVisible(true).setScale(0.05);
                 scene.tweens.add({
                   targets: gp.sprite,
-                  scale: gp.targetScale,
+                  scale: gp.key === 'beach_lean_1' && emSync && !emSync.shelterBuilt ? Math.max(0.38, 0.38 + 0.45 * (emSync.shelterProgress / 100)) : gp.targetScale,
                   duration: 460,
                   ease: 'Back.easeOut'
                 });
               } else if (!shouldShow && gp.shown) {
                 gp.shown = false;
                 gp.sprite.setVisible(false).setScale(0);
+              }
+              if (gp.key === 'beach_lean_1' && gp.shown && emSync) {
+                if (!emSync.shelterBuilt && emSync.shelterProgress > 0) {
+                  var pScale = 0.38 + 0.45 * (emSync.shelterProgress / 100);
+                  gp.sprite.setScale(pScale).setTint(0x9ea7ad).setAngle(emSync.shelterCollapses > 0 ? -14 : -6);
+                  if ((emSync.shelterCollapses || 0) > (scene.lastShelterCollapses || 0)) {
+                    scene.tweens.add({ targets: gp.sprite, x: gp.sprite.x + 6, duration: 65, yoyo: true, repeat: 2 });
+                    scene.spawnFloat(gp.sprite.x, gp.sprite.y - 44, '🪵💥 거처 붕괴!', '#ff9f43');
+                    if (Audio.playClash) Audio.playClash();
+                  }
+                } else if (emSync.shelterBuilt) {
+                  gp.sprite.clearTint().setAngle(0);
+                  if (scene.wasShelterBuilt === false && st.day > 0) {
+                    gp.sprite.setScale(0.55);
+                    scene.tweens.add({ targets: gp.sprite, scale: gp.targetScale, duration: 480, ease: 'Back.easeOut' });
+                    scene.spawnFloat(gp.sprite.x, gp.sprite.y - 46, '🛖 첫 거처 완성!', '#ffe3bd');
+                  } else {
+                    gp.sprite.setScale(gp.targetScale);
+                  }
+                }
+                scene.lastShelterCollapses = emSync.shelterCollapses || 0;
+                scene.wasShelterBuilt = Boolean(emSync.shelterBuilt);
               }
             });
           }
@@ -5267,7 +5416,21 @@
                 n.sprite.setAngle(0);
                 var icon = ACTION_EMOJI[n.liveAction] || '';
                 n.actIcon.setText(icon);
-                if (n.liveAction === 'CHOP_WOOD' || n.liveAction === 'MINE_STONE' || n.liveAction === 'BUILD_TECH') {
+                if (n.liveAction === 'MAKE_FIRE') {
+                  n.sprite.setAngle(Math.sin(time * 0.025 + idx) * 14);
+                  n.sprite.y = 2;
+                  if (n.fxTimer <= 0) {
+                    n.fxTimer = 1.6 + Math.random() * 0.9;
+                    scene.spawnFloat(n.container.x, n.container.y - 34, Math.random() < 0.6 ? '💨' : '🪨', '#d8e6e8');
+                  }
+                } else if (n.liveAction === 'BUILD_SHELTER') {
+                  n.sprite.setAngle(Math.sin(time * 0.016 + idx) * 12);
+                  n.sprite.y = 0;
+                  if (n.fxTimer <= 0) {
+                    n.fxTimer = 2.0 + Math.random() * 1.1;
+                    scene.spawnFloat(n.container.x, n.container.y - 36, Math.random() < 0.5 ? '🪵' : '🔨', '#ffe3bd');
+                  }
+                } else if (n.liveAction === 'CHOP_WOOD' || n.liveAction === 'MINE_STONE' || n.liveAction === 'BUILD_TECH') {
                   n.sprite.setAngle(Math.sin(time * 0.015 + idx) * 11);
                   n.sprite.y = 0;
                   if (n.fxTimer <= 0) {
@@ -5386,7 +5549,11 @@
           }
         }
 
-        if (scene.propFire) scene.propFire.rotation = Math.sin(time * 0.012) * 0.03;
+        if (scene.propFire && (!state.earlyMilestones || state.earlyMilestones.fireLit || state.campfire > 0)) {
+          scene.propFire.rotation = Math.sin(time * 0.012) * 0.03;
+        } else if (scene.propFire) {
+          scene.propFire.rotation = 0;
+        }
 
         // 8) 로스터 행동 상태 주기적 갱신
         if (time - lastRosterRefresh > 750) {

@@ -396,6 +396,11 @@ html, body {
   font-size: 11px;
 }
 
+.badge.fire-unlit {
+  opacity: 0.55;
+  filter: grayscale(1);
+}
+
 .hud-btn {
   appearance: none;
   border: 1px solid rgba(255, 248, 232, 0.2);
@@ -1173,6 +1178,7 @@ dialog.modal-rebel-cutscene { width: min(580px, 92vw); max-height: 88vh; padding
 
 dialog.modal-disaster-cutscene { width: min(580px, 92vw); max-height: 88vh; padding: 14px 16px; overflow-y: auto; text-align: center; border-color: rgba(72,202,228,.55); box-shadow: 0 0 38px rgba(17,138,178,.32); animation: diseaseResolveIn .6s ease-out both; }
 .disaster-cutscene-lead { color: #caf0f8; font-size: 13.5px; margin: 6px 0 6px; }
+.modal-milestone-cutscene { border-color: rgba(255, 209, 102, 0.45); }
 
 .res-pill.locked { opacity: .42; filter: grayscale(1); }
 .gauge-pill { gap: 4px; padding-right: 7px; }

@@ -98,6 +98,7 @@
 | **`CLIMAX_ORDER`** | Day 40+ / 테크 3단계+ | `1.65x` | 활성 | 전체 개방 / `PLAZA` | 체제 개편 국민투표, 비상 계엄 vs 자치, 최후의 총동원령, **새 시대 체제 선포/개혁** |
 | **`FUNERAL_EVENT`** | 사망 즉시 | 이벤트 고정 | — | 현재 `mainCampZone` | 장례 방식 / **금기의 장례: 식인 의제** |
 
+* **문명인의 야생 적응기 (`earlyMilestones` / `wildernessSkill`)**: 초기 10명은 **불도 지붕도 없는(`campfire = 0`) 문명인 상태**에서 표류함. 1~4일간 불 피우기 시행착오(`FIRE_STRUGGLE`·물집·연기·젖은 장작 소모) 끝에 첫 모닥불을 피워내고, 첫 임시 거처도 삐걱거리다 최대 2회 붕괴(`SHELTER_STRUGGLE`)한 뒤 완성됨. `wildernessSkill`(`0→100`)이 오르며 작업 효율(`0.72x → 1.0x`)과 서툰 실수(`ADAPTATION`)가 점차 숙련됨.
 * **혼인법 (`agenda_monogamy_law`)**: 초기 `OPEN`(자유연애, 다중 배우자 가능 및 질투 스트레스 발생) → 다중 호감/혼인 누적 시 **일부일처제 제정 안건** 상정(`MONOGAMY` 전환 시 바람둥이 반발·치정 갈등).
 * **전염병 전용 긴급 의제 미도입 원칙**: `vnext2` 설계 원칙에 따라 전염병 대응(격리/치료/처형) 긴급 의제는 **도입하지 않으며**, `agenda_epidemic_response`는 제거한다. 전염병은 순수 자동 시뮬레이션·면역·세대교체 압박으로만 작동한다.
 * **정치 체제 3종**: `DEMOCRACY`(1인 1표), `AUTOCRACY`(독재자 가중치), `REPUBLIC`(대표자 3인 각 3표).
@@ -319,3 +320,9 @@
   * **물리 자원 저장소 & 엄격한 저장 한도**: `game-spec.json`·`src/spec-data.js`에 `storageSystem` 7개 시설(해변 3종·광장 3종·고지대 석재 금고 1종) 정의. 모든 자원 획득을 `addResource()`로 일원화해 저장소가 가득 차면 추가 적재를 차단하고, `PLAZA` 해금/고지대 2단계 도달 시 자동 증설.
   * **배회형 파괴 태풍 소용돌이**: `typhoonActor`(Phaser 회전 나선·파편 궤도·강풍 밀침)가 `TYPHOON` 중 저장소·건물을 배회하며 강타. `resolveTyphoonDestruction()`이 1~2일차에 실제 저장소 HP 파손/완파 및 **저장소 내부에 보관된 자원 유실 + 한도 초과분 유실**을 처리(`PALACE 2단계`/`shelter_kit` 시 피해 `0.55x` 경감).
   * **자동 복구 & HUD 표시**: `BUILDER` 및 저장소가 가득 찬 채집/벌목/채석 주민이 파손 저장소를 자동 복구(`REPAIR_STORAGE`/`STORAGE_FULL`). 상단 HUD 자원 칩에 `/상한`, 만재 강조(`.res-full`), 파손 저장소 경고 버튼(`#hud-storage-warn`) 추가.
+* **v2.11 (2026-12-24)**:
+  * **문명인의 야생 적응기 (`earlyAdaptation` / `earlyMilestones`)**: 초기 모닥불을 `0`(꺼진 잿더미)으로 시작하고 `MAKE_FIRE`·`BUILD_SHELTER` 시행착오 시스템 도입. 첫 불 피우기 실패/연기/물집(최대 4회 내 확정 성공), 첫 임시 거처 공사중 반투명·기울어짐·최대 2회 붕괴(`SHELTER_STRUGGLE`), 1~7일차 서툰 작업 실수(`ADAPTATION`) 추가.
+  * **야생 숙련도(`wildernessSkill`, `0→100`)**: 초기 효율 `0.72x`에서 일일 적응·시행착오·마일스톤·조합 발견으로 `1.0x`까지 성장. 불 피우기/첫 거처 완성 시 전원 스트레스·피로·신앙 보상 및 Phaser 3 첫 불꽃(`Back.easeOut`)·거처 붕괴 흔들림 연출, HUD 꺼진 모닥불 표시(`.fire-unlit`) 연동.
+* **v2.12 (2026-12-24)**:
+  * **솜씨(`dexterity`) 기반 극적 난이도 상향**: `computeFireChance`·`computeShelterBuildChance`·`computeShelterCollapseChance` 도입. 첫 불 피우기 기본 성공률 `6%`(`+2.5%/솜씨`, 실패당 `+9%`, 최대 6회 실패 후 확정), 우천 `0.45x`, `NIMBLE_HANDS`/`INVENTIVE`/`CLUMSY` 형질 보정 적용. 첫 거처도 솜씨 판정 실패 시 서툰 지연(`+6%`) 또는 붕괴(`-28%`, 최대 3회) 발생.
+  * **생존 이정표 컷씬 모달(`#modal-milestone-cutscene`)**: 첫 모닥불 점화·첫 거처 완공 시 일시정지형 컷씬 모달(스킵 가능·시도/붕괴 횟수·솜씨 배지·현장 카메라 이동) 출력. `scripts/process-assets.py`에 `cutscene_first_fire`/`cutscene_first_shelter` 자동 번들 슬롯 연결(현재 Nano Banana `gemini-nano-banana-3` 서버 503으로 일러스트 PNG 생성 대기 중, 미생성 시 깨짐 없이 텍스트 모달로 깔끔 표시).

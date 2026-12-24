@@ -34,6 +34,8 @@ CUTSCENE_ASSETS = [
     ("cutscene_rebel_secession", "cutscene_rebel_secession.png"),
     ("cutscene_tiger_hunt", "cutscene_tiger_hunt.png"),
     ("cutscene_typhoon", "cutscene_typhoon.png"),
+    ("cutscene_first_fire", "cutscene_first_fire.png"),
+    ("cutscene_first_shelter", "cutscene_first_shelter.png"),
 ]
 BUNDLE_PATH = os.path.join(ROOT, "src", "assets-bundle.js")
 
