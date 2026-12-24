@@ -3628,7 +3628,7 @@
     rosterToggle.addEventListener('click', function () {
       var expanded = rosterToggle.getAttribute('aria-expanded') === 'false';
       rosterToggle.setAttribute('aria-expanded', String(expanded));
-      rosterToggle.textContent = expanded ? '명단 접기' : '명단 펼치기';
+      rosterToggle.setAttribute('aria-label', expanded ? '명단 접기' : '명단 펼치기');
     });
 
     var fsBtn = $('btn-mobile-fullscreen');

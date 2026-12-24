@@ -83,7 +83,14 @@
 
       <!-- 우측 생존자 로스터 & 전체 행동 지침 -->
       <div class="roster-wrap hud-interactive">
-        <button id="btn-roster-toggle" class="hud-btn roster-toggle mobile-only" type="button" aria-expanded="true" aria-controls="roster-panel">명단 접기</button>
+        <button id="btn-roster-toggle" class="roster-toggle mobile-only" type="button" aria-label="명단 접기" aria-expanded="true" aria-controls="roster-panel">
+          <span class="roster-toggle-face" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <path d="M3 5.5h5.5M3 10h5.5M3 14.5h5.5" />
+              <path class="roster-toggle-arrow" d="m12.5 6 4 4-4 4" />
+            </svg>
+          </span>
+        </button>
         <div id="roster-panel" class="roster-panel">
           <div id="colony-directive-bar" class="colony-dir-bar" title="전체 행동 지침">
             <button class="hud-btn dir-btn active" data-colony-dir="AUTO" title="전체 자율">🤖 자율</button>

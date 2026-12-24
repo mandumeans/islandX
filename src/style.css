@@ -2019,12 +2019,53 @@ dialog.modal-work {
   .roster-toggle {
     align-self: flex-end;
     flex-shrink: 0;
-    justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
-    background: var(--panel-bg);
-    white-space: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-main);
+    cursor: pointer;
     touch-action: manipulation;
+  }
+
+  .roster-toggle-face {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 28px;
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    background: var(--panel-bg);
+  }
+
+  .roster-toggle-face svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .roster-toggle:active .roster-toggle-face {
+    border-color: var(--accent);
+  }
+
+  .roster-toggle:focus-visible {
+    outline: none;
+  }
+
+  .roster-toggle:focus-visible .roster-toggle-face {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .roster-toggle-arrow {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .roster-toggle[aria-expanded="false"] .roster-toggle-arrow {
+    transform: scaleX(-1);
   }
 
   .roster-toggle[aria-expanded="false"] + .roster-panel {
