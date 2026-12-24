@@ -25,6 +25,8 @@ RAW_PROPS_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_props_raw.png")
 CLEAN_PROPS_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_props_clean.png")
 RAW_REBEL_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_rebel_raw.png")
 CLEAN_REBEL_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_rebel_clean.png")
+RAW_TYPHOON_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_typhoon_raw.png")
+CLEAN_TYPHOON_SHEET_PATH = os.path.join(ROOT, "assets", "spritesheet_typhoon_clean.png")
 ENDING_PALACE_PATH = os.path.join(ROOT, "assets", "ending_palace_art.png")
 ENDING_RAFT_PATH = os.path.join(ROOT, "assets", "ending_raft_art.png")
 CUTSCENE_ASSETS = [
@@ -297,6 +299,49 @@ def main():
         bundle_obj["meta"]["rebelTransparentRatio"] = round(rb_ratio, 4)
         bundle_obj["rebelFrameMap"] = REBEL_FRAME_MAP
         print(f"[PASS] Rebel Clean Sheet PNG: {rbw}x{rbh} ({len(rb_bytes)} bytes, transparent={rb_ratio:.1%}, spans={len(spans)})")
+
+    if os.path.exists(RAW_TYPHOON_SHEET_PATH):
+        ty_size = 160
+        raw_ty = Image.open(RAW_TYPHOON_SHEET_PATH).convert("RGBA")
+        raw_ty = flood_fill_transparent(raw_ty)
+        raw_ty = remove_small_components(raw_ty, min_pixels=180, keep_largest_ratio=0.05)
+        tw, th = raw_ty.size
+        tpx = raw_ty.load()
+        t_col = [any(tpx[x, y][3] > 0 for y in range(th)) for x in range(tw)]
+        t_spans = []
+        in_s = False
+        sx = 0
+        for x, has in enumerate(t_col):
+            if has and not in_s:
+                in_s = True
+                sx = x
+            elif not has and in_s:
+                if x - sx >= 24:
+                    t_spans.append((sx, x))
+                in_s = False
+        if in_s and tw - sx >= 24:
+            t_spans.append((sx, tw))
+        ty_sheet = Image.new("RGBA", (ty_size * 4, ty_size), (0, 0, 0, 0))
+        if len(t_spans) == 4:
+            for idx, (lx, rx) in enumerate(t_spans):
+                cell = raw_ty.crop((max(0, lx - 4), 0, min(tw, rx + 4), th))
+                ty_sheet.paste(fit_and_center(cell, ty_size, pad=6), (idx * ty_size, 0))
+        else:
+            cw = tw // 4
+            for idx in range(4):
+                cell = raw_ty.crop((idx * cw, 0, tw if idx == 3 else (idx + 1) * cw, th))
+                ty_sheet.paste(fit_and_center(cell, ty_size, pad=6), (idx * ty_size, 0))
+        ty_sheet.save(CLEAN_TYPHOON_SHEET_PATH, "PNG")
+        ty_bytes, tyw, tyh = verify_png(CLEAN_TYPHOON_SHEET_PATH)
+        ty_alpha = list(ty_sheet.getdata(3))
+        ty_ratio = sum(1 for a in ty_alpha if a == 0) / len(ty_alpha)
+        assert ty_ratio > 0.20, f"Expected transparent typhoon sheet background, got {ty_ratio:.2%}"
+        bundle_obj["spritesheet_typhoon_clean"] = "data:image/png;base64," + base64.b64encode(ty_bytes).decode("ascii")
+        bundle_obj["meta"]["typhoonFrameWidth"] = ty_size
+        bundle_obj["meta"]["typhoonFrameHeight"] = ty_size
+        bundle_obj["meta"]["typhoonFrames"] = 4
+        bundle_obj["meta"]["typhoonTransparentRatio"] = round(ty_ratio, 4)
+        print(f"[PASS] Typhoon Clean Sheet PNG: {tyw}x{tyh} ({len(ty_bytes)} bytes, transparent={ty_ratio:.1%}, spans={len(t_spans)})")
 
     if os.path.exists(ENDING_PALACE_PATH):
         ep_bytes, epw, eph = verify_png(ENDING_PALACE_PATH)

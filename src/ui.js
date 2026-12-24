@@ -378,6 +378,10 @@
     return false;
   }
 
+  function isAnyModalOpen() {
+    return Boolean(document.querySelector('dialog[open]'));
+  }
+
   function getEffectiveSimSpeed() {
     if (!state || state.speed <= 0) return 0;
     if ($('modal-disease-epilogue') && $('modal-disease-epilogue').open) return 0;
@@ -388,12 +392,20 @@
   }
 
   function showModal(id) {
+    if (activeScene) {
+      activeScene.isDragging = false;
+      activeScene.isPinching = false;
+    }
     var dlg = $(id);
     if (dlg && !dlg.open) dlg.showModal();
     if (USER_POPUP_IDS.indexOf(id) !== -1 && state && $('speed-controls')) updateHUD();
   }
 
   function hideModal(id) {
+    if (activeScene) {
+      activeScene.isDragging = false;
+      activeScene.isPinching = false;
+    }
     var dlg = $(id);
     if (dlg && dlg.open) dlg.close();
     if (USER_POPUP_IDS.indexOf(id) !== -1 && state && $('speed-controls')) updateHUD();
@@ -521,7 +533,9 @@
         } else {
           activeScene.focusZone(latest.zone);
         }
-        activeScene.shake(220, 0.007);
+        if (!state.activeIncident || state.activeIncident.id !== 'inc_typhoon') {
+          activeScene.shake(220, 0.007);
+        }
       }
     }
     if (state.lastNotice && state.lastNotice.seq && state.lastNotice.seq !== lastNoticeSeq) {
@@ -2533,7 +2547,7 @@
       });
     }
     if (Audio.playWarning) Audio.playWarning();
-    if (activeScene && activeScene.shake) activeScene.shake(320, 0.01);
+    if (inc.id !== 'inc_typhoon' && activeScene && activeScene.shake) activeScene.shake(320, 0.01);
     showModal('modal-disaster-cutscene');
   }
 
@@ -3934,13 +3948,15 @@
         var hasFemale = Boolean(Bundle.spritesheet_female_clean);
         var hasProps = Boolean(Bundle.spritesheet_props_clean);
         var hasRebel = Boolean(Bundle.spritesheet_rebel_clean);
-        var total = 2 + (hasFemale ? 1 : 0) + (hasProps ? 1 : 0) + (hasRebel ? 1 : 0);
+        var hasTyphoon = Boolean(Bundle.spritesheet_typhoon_clean);
+        var total = 2 + (hasFemale ? 1 : 0) + (hasProps ? 1 : 0) + (hasRebel ? 1 : 0) + (hasTyphoon ? 1 : 0);
         var loaded = 0;
         var bgImg = new Image();
         var shImg = new Image();
         var fImg = hasFemale ? new Image() : null;
         var pImg = hasProps ? new Image() : null;
         var rImg = hasRebel ? new Image() : null;
+        var tyImg = hasTyphoon ? new Image() : null;
         function done() {
           loaded += 1;
           if (loaded === total) {
@@ -3967,6 +3983,12 @@
                 frameHeight: Bundle.meta.frameHeight
               });
             }
+            if (tyImg) {
+              scene.textures.addSpriteSheet('sprites_typhoon', tyImg, {
+                frameWidth: Bundle.meta.typhoonFrameWidth || 160,
+                frameHeight: Bundle.meta.typhoonFrameHeight || 160
+              });
+            }
             scene.scene.start('IslandScene');
           }
         }
@@ -3985,6 +4007,10 @@
         if (rImg) {
           rImg.onload = done;
           rImg.src = Bundle.spritesheet_rebel_clean;
+        }
+        if (tyImg) {
+          tyImg.onload = done;
+          tyImg.src = Bundle.spritesheet_typhoon_clean;
         }
       }
     };
@@ -4007,7 +4033,13 @@
         scene.propFire = scene.add.sprite(480, 1070, 'sprites', FRAME_MAP.campfire).setScale(0.95).setDepth(3);
         scene.propWorkshop = scene.add.sprite(580, 1020, 'sprites', FRAME_MAP.workshop).setScale(0.85).setDepth(2).setVisible(false);
         scene.propWorkshop.setInteractive({ useHandCursor: true });
-        scene.propWorkshop.on('pointerdown', function () { openVaultModal(); });
+        scene.propWorkshop.on('pointerup', function (ptr) {
+          if (isAnyModalOpen()) { scene.isDragging = false; return; }
+          if (Math.hypot(ptr.x - scene.dragStart.x, ptr.y - scene.dragStart.y) < 10) {
+            scene.isDragging = false;
+            openVaultModal();
+          }
+        });
         scene.propRaft = scene.add.sprite(640, 1160, 'sprites', FRAME_MAP.raft).setScale(0.7).setDepth(2).setVisible(false);
         scene.propPalace = scene.add.sprite(2100, 340, 'sprites', FRAME_MAP.palace).setScale(0.85).setDepth(2).setVisible(false);
         scene.propGrave = scene.add.sprite(1210, 740, 'sprites', FRAME_MAP.grave).setScale(0.72).setDepth(2).setVisible(false);
@@ -4093,7 +4125,10 @@
           var baseScale = storage.spriteKey === 'wooden_hut' ? 0.96 : (storage.spriteKey === 'water_well' ? 0.88 : 0.84);
           sp.setScale(baseScale);
           sp.setInteractive({ useHandCursor: true });
-          sp.on('pointerdown', function () {
+          sp.on('pointerup', function (ptr) {
+            if (isAnyModalOpen()) { scene.isDragging = false; return; }
+            if (Math.hypot(ptr.x - scene.dragStart.x, ptr.y - scene.dragStart.y) >= 10) return;
+            scene.isDragging = false;
             var liveSt = (state.storages || []).find(function (x) { return x.id === storage.id; });
             if (!liveSt) return;
             var capsNow = Engine.getStorageCapacities ? Engine.getStorageCapacities(state) : {};
@@ -4131,50 +4166,36 @@
           return scene.storageNodes[storage.id];
         };
 
-        // 배회형 파괴 태풍 소용돌이 액터
-        var tyCont = scene.add.container(-140, 1180).setDepth(20).setVisible(false);
-        var tyAura = scene.add.ellipse(0, 6, 168, 128, 0x0e2a3b, 0.34);
-        var tyVortex = scene.add.graphics();
-        var armColors = [0x90e0ef, 0xcaf0f8, 0x48cae4];
-        for (var arm = 0; arm < 3; arm++) {
-          var baseAng = arm * ((Math.PI * 2) / 3);
-          tyVortex.lineStyle(3.2 - arm * 0.5, armColors[arm], 0.78 - arm * 0.12);
-          var prevX = Math.cos(baseAng) * 14;
-          var prevY = Math.sin(baseAng) * 14;
-          for (var seg = 1; seg <= 14; seg++) {
-            var frac = seg / 14;
-            var rad = 14 + frac * 54;
-            var ang = baseAng + frac * 3.1;
-            var nx = Math.cos(ang) * rad;
-            var ny = Math.sin(ang) * rad;
-            tyVortex.lineBetween(prevX, prevY, nx, ny);
-            prevX = nx;
-            prevY = ny;
-          }
+        // 배회형 파괴 태풍 소용돌이 액터 (Nano Banana 4프레임 16비트 픽셀 아트)
+        if (scene.textures.exists('sprites_typhoon') && !scene.anims.exists('typhoon_spin')) {
+          scene.anims.create({
+            key: 'typhoon_spin',
+            frames: scene.anims.generateFrameNumbers('sprites_typhoon', { start: 0, end: 3 }),
+            frameRate: 10,
+            repeat: -1
+          });
         }
-        tyVortex.lineStyle(1.8, 0xbfebff, 0.5);
-        tyVortex.strokeCircle(0, 0, 62);
-        var tyEye = scene.add.circle(0, 0, 24, 0x90e0ef, 0.16).setStrokeStyle(2.5, 0xbfebff, 0.85);
-        var tyDebrisGlyphs = ['🍃', '🪵', '💧', '💨', '🪨'];
-        var tyDebris = tyDebrisGlyphs.map(function (glyph, idx) {
-          var dt = scene.add.text(0, 0, glyph, { fontSize: (idx % 2 === 0 ? '14px' : '12px') }).setOrigin(0.5);
-          return { text: dt, radius: 34 + idx * 11, speed: 3.4 + idx * 0.75, phase: idx * 1.25 };
-        });
-        var tyBadge = scene.add.text(0, -68, '🌪️', {
-          fontSize: '20px',
-          stroke: '#0a1822',
-          strokeThickness: 3
-        }).setOrigin(0.5);
-        tyCont.add([tyAura, tyVortex, tyEye]);
-        tyDebris.forEach(function (d) { tyCont.add(d.text); });
-        tyCont.add(tyBadge);
+        var tyCont = scene.add.container(-180, 1180).setDepth(20).setVisible(false);
+        var tyShadow = scene.add.ellipse(0, 52, 168, 70, 0x07131c, 0.42);
+        var tyOuter = null;
+        var tyCore = null;
+        if (scene.textures.exists('sprites_typhoon')) {
+          tyOuter = scene.add.sprite(0, -8, 'sprites_typhoon', 2).setScale(1.85).setAlpha(0.28);
+          tyOuter.play('typhoon_spin');
+          tyCore = scene.add.sprite(0, -16, 'sprites_typhoon', 0).setScale(1.38);
+          tyCore.play('typhoon_spin');
+          tyCont.add([tyShadow, tyOuter, tyCore]);
+        } else {
+          tyCore = scene.add.sprite(0, -16, 'sprites', FRAME_MAP.omen).setScale(1.3);
+          tyCont.add([tyShadow, tyCore]);
+        }
+        scene.lightningTimer = 5.5;
+        scene.lightningFlash = 0;
         scene.typhoonActor = {
           container: tyCont,
-          aura: tyAura,
-          vortex: tyVortex,
-          eye: tyEye,
-          debris: tyDebris,
-          badge: tyBadge,
+          shadow: tyShadow,
+          outerSprite: tyOuter,
+          coreSprite: tyCore,
           active: false,
           leaving: false,
           targetQueue: [],
@@ -4315,7 +4336,7 @@
         scene.dragStart = { x: 0, y: 0, camX: 0, camY: 0 };
         scene.input.on('pointerdown', function (pointer) {
           Audio.unlock();
-          if (scene.isPinching || (scene.input.pointer1.isDown && scene.input.pointer2.isDown)) {
+          if (isAnyModalOpen() || scene.isPinching || (scene.input.pointer1.isDown && scene.input.pointer2.isDown)) {
             scene.isDragging = false;
             return;
           }
@@ -4326,14 +4347,33 @@
           scene.dragStart.camY = scene.cameras.main.scrollY;
         });
         scene.input.on('pointermove', function (pointer) {
+          if (isAnyModalOpen()) {
+            scene.isDragging = false;
+            return;
+          }
           if (!scene.isDragging || scene.isPinching || (scene.input.pointer1.isDown && scene.input.pointer2.isDown)) return;
+          if (!pointer.isDown) {
+            scene.isDragging = false;
+            return;
+          }
           followedVillagerId = null;
           var z = scene.cameras.main.zoom;
           scene.cameras.main.scrollX = scene.dragStart.camX - (pointer.x - scene.dragStart.x) / z;
           scene.cameras.main.scrollY = scene.dragStart.camY - (pointer.y - scene.dragStart.y) / z;
         });
         scene.input.on('pointerup', function () { scene.isDragging = false; });
+        scene.input.on('pointerupoutside', function () { scene.isDragging = false; scene.isPinching = false; });
+        if (!window.__ixDragResetBound) {
+          window.__ixDragResetBound = true;
+          window.addEventListener('pointerup', function () {
+            if (activeScene) { activeScene.isDragging = false; activeScene.isPinching = false; }
+          });
+          window.addEventListener('blur', function () {
+            if (activeScene) { activeScene.isDragging = false; activeScene.isPinching = false; }
+          });
+        }
         scene.input.on('wheel', function (pointer, objs, dx, dy) {
+          if (isAnyModalOpen()) return;
           scene.adjustZoom(dy > 0 ? -0.1 : 0.1);
         });
 
@@ -4346,7 +4386,7 @@
               return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
             }
             pWrap.addEventListener('touchstart', function (e) {
-              if (!activeScene || e.touches.length !== 2) return;
+              if (!activeScene || isAnyModalOpen() || e.touches.length !== 2) return;
               e.preventDefault();
               var cam = activeScene.cameras.main;
               activeScene.tweens.killTweensOf(cam);
@@ -4359,7 +4399,7 @@
               pinchState.lastMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
             }, { passive: false });
             pWrap.addEventListener('touchmove', function (e) {
-              if (!pinchState.active || !activeScene || e.touches.length !== 2) return;
+              if (!pinchState.active || !activeScene || isAnyModalOpen() || e.touches.length !== 2) return;
               e.preventDefault();
               var cam = activeScene.cameras.main;
               var d = Math.max(10, touchDist(e.touches[0], e.touches[1]));
@@ -4656,7 +4696,10 @@
             scene.typhoonActor.impactTimer = 0;
             scene.typhoonActor.fxTimer = 0;
             scene.typhoonActor.lastStrikeSeqPlayed = 0;
-            scene.typhoonActor.container.setPosition(-140, 1180).setVisible(false);
+            scene.typhoonActor.container.setPosition(-180, 1180).setVisible(false);
+            if (scene.typhoonActor.coreSprite) scene.typhoonActor.coreSprite.setAngle(0).setScale(1.38);
+            scene.lightningTimer = 5.5;
+            scene.lightningFlash = 0;
           }
           scene.wasFireLit = Boolean(st.earlyMilestones && st.earlyMilestones.fireLit);
           scene.wasShelterBuilt = Boolean(st.earlyMilestones && st.earlyMilestones.shelterBuilt);
@@ -4831,6 +4874,7 @@
                   if ((emSync.shelterCollapses || 0) > (scene.lastShelterCollapses || 0)) {
                     scene.tweens.add({ targets: gp.sprite, x: gp.sprite.x + 6, duration: 65, yoyo: true, repeat: 2 });
                     scene.spawnFloat(gp.sprite.x, gp.sprite.y - 44, '🪵💥 거처 붕괴!', '#ff9f43');
+                    scene.shake(180, 0.007);
                     if (Audio.playClash) Audio.playClash();
                   }
                 } else if (emSync.shelterBuilt) {
@@ -4997,6 +5041,7 @@
               var sprite = scene.add.sprite(0, 0, texKey, frame).setScale(0.76);
               sprite.setInteractive({ useHandCursor: true });
               sprite.on('pointerup', function (ptr) {
+                if (isAnyModalOpen()) { scene.isDragging = false; return; }
                 if (Math.hypot(ptr.x - scene.dragStart.x, ptr.y - scene.dragStart.y) < 10) {
                   followedVillagerId = v.id;
                   openVillagerInspector(v.id);
@@ -5168,36 +5213,54 @@
           }
         }
 
-        // 3-B) 배회형 파괴 태풍 소용돌이 AI (저장소/건물 강타 및 저장 자원 파괴 연출)
+        // 3-B) 배회형 파괴 태풍 소용돌이 AI (Nano Banana 4프레임 픽셀 아트, 파괴 시에만 화면 흔들림)
+        if (state.activeWeather === WEATHER_TYPES.TYPHOON && simRunning) {
+          scene.lightningTimer = (scene.lightningTimer === undefined ? 5.5 : scene.lightningTimer) - dt;
+          if (scene.lightningTimer <= 0) {
+            scene.lightningTimer = 5.0 + Math.random() * 3.0;
+            scene.lightningFlash = 0.14;
+          }
+          if (scene.lightningFlash > 0) {
+            scene.lightningFlash = Math.max(0, scene.lightningFlash - dt);
+            var flAlpha = (scene.lightningFlash / 0.14) * 0.34;
+            scene.weatherOverlay.setFillStyle(0xdcf4ff, flAlpha);
+          } else {
+            scene.weatherOverlay.setFillStyle(0x102736, 0.26);
+          }
+        }
         if (scene.typhoonActor && scene.typhoonActor.active && scene.typhoonActor.container.visible) {
           var ty = scene.typhoonActor;
           var tySpeedMult = Math.max(0.55, effSpeed);
-          ty.vortex.rotation += dt * 7.5 * tySpeedMult;
-          ty.aura.setScale(1 + Math.sin(time * 0.009) * 0.08, 1 + Math.cos(time * 0.009) * 0.08);
-          ty.eye.setScale(1 + Math.sin(time * 0.014) * 0.14);
-          ty.debris.forEach(function (d) {
-            var da = time * 0.001 * d.speed + d.phase;
-            d.text.setPosition(Math.cos(da) * d.radius, Math.sin(da) * (d.radius * 0.72));
-            d.text.rotation = da * 2.1;
-          });
+          if (ty.coreSprite) {
+            var breathe = 1.38 + Math.sin(time * 0.008) * 0.04;
+            ty.coreSprite.setScale(breathe);
+          }
+          if (ty.outerSprite) {
+            ty.outerSprite.setScale(1.85 + Math.sin(time * 0.006) * 0.08);
+          }
+          if (ty.shadow) {
+            ty.shadow.setScale(1 + Math.sin(time * 0.007) * 0.06, 1 + Math.cos(time * 0.007) * 0.05);
+          }
 
           if (simRunning) {
             if (ty.fxTimer > 0) ty.fxTimer -= dt * tySpeedMult;
 
             if (ty.leaving) {
-              var lx = -160 - ty.container.x;
+              var lx = -180 - ty.container.x;
               var ly = 1260 - ty.container.y;
               var ldist = Math.hypot(lx, ly);
               if (ldist > 24) {
                 var lstep = Math.min(ldist, 220 * tySpeedMult * dt);
                 ty.container.x += (lx / ldist) * lstep;
                 ty.container.y += (ly / ldist) * lstep;
+                if (ty.coreSprite) ty.coreSprite.setAngle((lx / ldist) * 6);
               } else {
                 ty.active = false;
                 ty.leaving = false;
                 ty.currentTarget = null;
                 ty.targetQueue = [];
                 ty.container.setVisible(false);
+                if (ty.coreSprite) ty.coreSprite.setAngle(0);
               }
             } else {
               // 강타 기록 우선 큐 구성
@@ -5244,8 +5307,12 @@
                   var weave = Math.sin(time * 0.0055) * 26 * dt;
                   ty.container.x += (tdxT / tdistT) * tstep + perpX * weave;
                   ty.container.y += (tdyT / tdistT) * tstep + perpY * weave;
+                  if (ty.coreSprite) {
+                    var targetTilt = Math.max(-7, Math.min(7, (tdxT / Math.max(1, tdistT)) * 7));
+                    ty.coreSprite.angle += (targetTilt - ty.coreSprite.angle) * 0.12;
+                  }
                 } else {
-                  // 구조물 위에서 회전·파손·자원 유실 연출
+                  // 구조물 위에서 회전 — 실제 파손/완파 시에만 화면 흔들림 & 자원 유실 팝업
                   ty.impactTimer -= dt * tySpeedMult;
                   var rattleProp = ty.currentTarget.prop
                     || (ty.currentTarget.storageId && scene.storageNodes[ty.currentTarget.storageId] ? scene.storageNodes[ty.currentTarget.storageId].sprite : null);
@@ -5258,22 +5325,20 @@
                       yoyo: true,
                       ease: 'Quad.easeOut'
                     });
-                    scene.shake(140, 0.006);
                     var stInfo = ty.currentTarget.strike;
                     if (stInfo && !stInfo._floated) {
                       stInfo._floated = true;
+                      scene.shake(220, 0.009);
                       scene.spawnFloat(txT, tyT - 54, stInfo.destroyed ? '💥 완파!' : '💥 파손!', '#ff5a66');
                       var icoMap = { food: '🍖', water: '💧', wood: '🪵', stone: '🪨', fiber: '🌿', herb: '🍀', hide: '🦌', weapons: '⚔' };
                       var lKeys = Object.keys(stInfo.losses || {});
                       lKeys.slice(0, 3).forEach(function (lk, li) {
                         scene.spawnFloat(txT + (li - 1) * 24, tyT - 34 - li * 10, '-' + (icoMap[lk] || lk) + stInfo.losses[lk], '#ffd166');
                       });
-                    } else {
-                      scene.spawnFloat(txT + (Math.random() - 0.5) * 30, tyT - 38, Math.random() < 0.5 ? '🌪️' : '💨', '#caf0f8');
-                    }
-                    if (time - lastLiveClashSfx > 1600) {
-                      lastLiveClashSfx = time;
-                      Audio.playClash();
+                      if (time - lastLiveClashSfx > 1200) {
+                        lastLiveClashSfx = time;
+                        Audio.playClash();
+                      }
                     }
                   }
                   if (ty.impactTimer <= 0) {
