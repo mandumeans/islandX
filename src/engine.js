@@ -918,8 +918,19 @@
         forage: (Spec.vNext4 && Spec.vNext4.ecosystem.initial.forage) || 100,
         herbivores: (Spec.vNext4 && Spec.vNext4.ecosystem.initial.herbivores) || 100,
         predators: (Spec.vNext4 && Spec.vNext4.ecosystem.initial.predators) || 100,
+        fishStock: (Spec.vNext4 && Spec.vNext4.ecosystem.initial.fishStock) || 100,
+        forestTier: 'NEAR',
+        forageTier: 'NEAR',
         marineFishingActive: false,
         irrigationActive: false
+      },
+      primaryIndustry: {
+        farmPlots: 0,
+        cropProgress: 0,
+        soilFertility: 90,
+        totalHarvests: 0,
+        lastHarvestDay: -99,
+        lastHarvestAmount: 0
       },
       taboos: [],
       overrideHistoryDays: [],
@@ -1007,6 +1018,12 @@
       state.ecosystem.forage = clamp(Math.round((state.ecosystem.forage === undefined ? 100 : state.ecosystem.forage) * 10) / 10, 0, 100);
       state.ecosystem.herbivores = clamp(Math.round((state.ecosystem.herbivores === undefined ? 100 : state.ecosystem.herbivores) * 10) / 10, 0, 100);
       state.ecosystem.predators = clamp(Math.round((state.ecosystem.predators === undefined ? 100 : state.ecosystem.predators) * 10) / 10, 0, 100);
+      state.ecosystem.fishStock = clamp(Math.round((state.ecosystem.fishStock === undefined ? 100 : state.ecosystem.fishStock) * 10) / 10, 0, 100);
+    }
+    if (state.primaryIndustry && typeof state.primaryIndustry === 'object') {
+      state.primaryIndustry.farmPlots = clamp(Math.floor(state.primaryIndustry.farmPlots || 0), 0, 3);
+      state.primaryIndustry.cropProgress = clamp(Math.round((state.primaryIndustry.cropProgress || 0) * 10) / 10, 0, 100);
+      state.primaryIndustry.soilFertility = clamp(Math.round((state.primaryIndustry.soilFertility === undefined ? 90 : state.primaryIndustry.soilFertility) * 10) / 10, 0, 100);
     }
     if (state.rebelTribe && state.rebelTribe.resources) {
       state.rebelTribe.resources.food = Math.max(0, Math.round((state.rebelTribe.resources.food || 0) * 10) / 10);
@@ -3452,18 +3469,60 @@
     }
   }
 
+  function computeEcoDistanceTier(level) {
+    var bands = (Spec.vNext4 && Spec.vNext4.ecosystem && Spec.vNext4.ecosystem.distanceBands) || { nearMin: 65, midMin: 30 };
+    var val = typeof level === 'number' ? level : 100;
+    if (val >= (bands.nearMin || 65)) return 'NEAR';
+    if (val >= (bands.midMin || 30)) return 'MID';
+    return 'FAR';
+  }
+
+  function computeEcoYieldMult(level) {
+    var val = clamp(typeof level === 'number' ? level : 100, 0, 100);
+    if (val >= 65) return 0.85 + 0.15 * ((val - 65) / 35);
+    if (val >= 30) return 0.45 + 0.40 * ((val - 30) / 35);
+    return 0.15 + 0.30 * (val / 30);
+  }
+
+  function computeEcoDistanceFatigueMult(level) {
+    var tier = computeEcoDistanceTier(level);
+    if (tier === 'FAR') return 1.32;
+    if (tier === 'MID') return 1.15;
+    return 1.0;
+  }
+
   function handleEcosystemAndPrimaryIndustry(state, rng) {
     var eCfg = Spec.vNext4 && Spec.vNext4.ecosystem;
     if (!eCfg) return;
     if (!state.ecosystem) {
-      state.ecosystem = Object.assign({ marineFishingActive: false, irrigationActive: false }, eCfg.initial);
+      state.ecosystem = Object.assign({ fishStock: 100, forestTier: 'NEAR', forageTier: 'NEAR', marineFishingActive: false, irrigationActive: false }, eCfg.initial);
+    }
+    if (!state.primaryIndustry) {
+      state.primaryIndustry = { farmPlots: 0, cropProgress: 0, soilFertility: 90, totalHarvests: 0, lastHarvestDay: -99, lastHarvestAmount: 0 };
     }
     var eco = state.ecosystem;
+    var pi = state.primaryIndustry;
+    var prevForestTier = eco.forestTier || computeEcoDistanceTier(eco.forest);
+    var prevForageTier = eco.forageTier || computeEcoDistanceTier(eco.forage);
+
     eco.forest = clamp(eco.forest + eCfg.regen.forest, 0, 100);
     eco.forage = clamp(eco.forage + eCfg.regen.forage, 0, 100);
+    eco.fishStock = clamp((eco.fishStock === undefined ? 100 : eco.fishStock) + (eCfg.regen.fishStock || 2.0), 0, 100);
     var predPenalty = eco.predators < eCfg.overhuntHerbivoreBoomThreshold ? 1.8 : 1.0;
     eco.herbivores = clamp(eco.herbivores + eCfg.regen.herbivores * predPenalty, 0, 100);
     eco.predators = clamp(eco.predators + eCfg.regen.predators, 0, 100);
+
+    var tierRank = { NEAR: 0, MID: 1, FAR: 2 };
+    var nextForestTier = computeEcoDistanceTier(eco.forest);
+    var nextForageTier = computeEcoDistanceTier(eco.forage);
+    eco.forestTier = nextForestTier;
+    eco.forageTier = nextForageTier;
+    if (tierRank[nextForestTier] > tierRank[prevForestTier]) {
+      addLog(state, 'ECOSYSTEM', '🌲 캠프 주변 나무가 바닥나 벌목꾼들이 더 먼 숲(' + (nextForestTier === 'FAR' ? '외곽 오지' : '깊은 숲') + ')으로 이동합니다. (효율·피로 악화)', ZONES.FOREST);
+    }
+    if (tierRank[nextForageTier] > tierRank[prevForageTier]) {
+      addLog(state, 'ECOSYSTEM', '🫐 가까운 채집지가 고갈되어 더 먼 숲(' + (nextForageTier === 'FAR' ? '외곽 오지' : '깊은 숲') + ')으로 원정 채집을 나섭니다.', ZONES.FOREST);
+    }
 
     // 맹수 감소 -> 초식동물 폭증 -> 농작물/식량 피해 연쇄
     if (eco.predators < eCfg.overhuntHerbivoreBoomThreshold && eco.herbivores >= 80 && rng() < 0.25) {
@@ -3472,25 +3531,71 @@
       addLog(state, 'ECOSYSTEM', '🦌 초식동물 폭증으로 채집지 식량이 줄었습니다. (-' + cropLoss.toFixed(1) + ')', ZONES.FOREST);
     }
 
-    // 육상 고갈 시 해양 채집(어업) 전환
+    // 육상 고갈 시 해안 어업 전환 (어장 자원량·일일 상한 반영, 태풍 시 조업 중단)
     var wasFishing = eco.marineFishingActive;
     eco.marineFishingActive = eco.forage < eCfg.marineFishingThreshold;
     if (eco.marineFishingActive && !wasFishing) {
       addLog(state, 'ECOSYSTEM', '🐟 육상 채집지가 고갈되어 해안 어업으로 전환했습니다.', ZONES.COAST);
     }
-    if (eco.marineFishingActive) {
-      addResource(state, 'food', eCfg.marineFishingFoodYield * 0.55);
+    if (eco.marineFishingActive && state.activeWeather !== WEATHER_TYPES.TYPHOON) {
+      var fishYield = Math.min(eCfg.marineFishingMaxDaily || 5.5, (eCfg.marineFishingFoodYield || 4.2) * computeEcoYieldMult(eco.fishStock));
+      addResource(state, 'food', fishYield);
+      eco.fishStock = clamp(eco.fishStock - ((eCfg.depletionHarvestCost && eCfg.depletionHarvestCost.fish) || 2.5), 0, 100);
     }
 
-    // 왕궁 2단계+ 인공 관개·농경 전환
+    // 개간 농지(밭) 단계 해금 & 관개 농경 주기
+    var fCfg = eCfg.farm || {};
+    var prevPlots = pi.farmPlots || 0;
+    var hasPlaza = state.unlockedZones && state.unlockedZones.indexOf(ZONES.PLAZA) !== -1;
+    var maxPlots = fCfg.maxPlots || 3;
+    var targetPlots = 0;
+    if (state.tech && state.tech.PALACE && state.tech.PALACE.stage >= eCfg.irrigationPalaceStage) targetPlots = maxPlots;
+    else if (hasPlaza && (state.civStage === CIVILIZATION_STAGES.FACTION_ERA || state.civStage === CIVILIZATION_STAGES.CLIMAX_ORDER || (state.tech && state.tech.PALACE && state.tech.PALACE.stage >= 1))) targetPlots = Math.min(2, maxPlots);
+    else if (hasPlaza) targetPlots = 1;
+    pi.farmPlots = Math.max(prevPlots, targetPlots);
+    if (pi.farmPlots > prevPlots) {
+      addLog(state, 'ECOSYSTEM', '🌱 광장 비옥지에 개간 농지(' + pi.farmPlots + '구획)를 조성했습니다!', ZONES.PLAZA);
+    }
+
     var wasIrrig = eco.irrigationActive;
     eco.irrigationActive = state.tech.PALACE.stage >= eCfg.irrigationPalaceStage;
     if (eco.irrigationActive && !wasIrrig) {
       addLog(state, 'ECOSYSTEM', '🌾 왕국 관개·농경망이 가동되어 생태 한계를 극복하기 시작했습니다!', ZONES.HIGHLAND);
     }
-    if (eco.irrigationActive) {
-      var farmers = Math.max(1, getAliveVillagers(state).filter(function (v) { return v.tribe !== TRIBE_TYPES.REBEL_TRIBE && (v.role === ROLE_TYPES.FORAGER || v.role === ROLE_TYPES.BUILDER); }).length);
-      addResource(state, 'food', Math.min(8, farmers * eCfg.farmFoodBonusPerBuilder * 0.35));
+
+    if (pi.farmPlots > 0) {
+      if (state.activeWeather === WEATHER_TYPES.DROUGHT) {
+        pi.soilFertility = clamp((pi.soilFertility === undefined ? 90 : pi.soilFertility) - 2, fCfg.minSoilFertility || 35, 100);
+      } else {
+        pi.soilFertility = clamp((pi.soilFertility === undefined ? 90 : pi.soilFertility) + (eco.irrigationActive ? (fCfg.soilRegenIrrigated || 6) : (fCfg.soilRegenNormal || 3)), fCfg.minSoilFertility || 35, 100);
+      }
+
+      if (state.activeWeather === WEATHER_TYPES.TYPHOON) {
+        var beforeCrop = pi.cropProgress || 0;
+        pi.cropProgress = Math.max(0, beforeCrop - (fCfg.typhoonCropLoss || 45));
+        if (beforeCrop > 0) {
+          addLog(state, 'ECOSYSTEM', '🌪️ 태풍에 개간 농지 작물이 휩쓸렸습니다!', ZONES.PLAZA);
+        }
+      } else {
+        var workers = getAliveVillagers(state).filter(function (v) {
+          return v.tribe !== TRIBE_TYPES.REBEL_TRIBE && (v.role === ROLE_TYPES.FORAGER || v.role === ROLE_TYPES.BUILDER);
+        }).length;
+        var workerFactor = clamp(0.65 + workers * 0.12, 0.65, 1.35);
+        var weatherMult = state.activeWeather === WEATHER_TYPES.DROUGHT ? (fCfg.droughtGrowthMult || 0.35) : (state.activeWeather === WEATHER_TYPES.RAIN ? 1.15 : 1.0);
+        var fertilityMult = clamp((pi.soilFertility || 80) / 100, 0.4, 1.0);
+        pi.cropProgress = (pi.cropProgress || 0) + (fCfg.growthPerDayBase || 28) * workerFactor * weatherMult * fertilityMult;
+        if (pi.cropProgress >= 100) {
+          pi.cropProgress = Math.max(0, pi.cropProgress - 100);
+          var perPlot = eco.irrigationActive ? (fCfg.irrigationHarvestPerPlot || 16) : (fCfg.harvestPerPlot || 12);
+          var harvest = Math.min(fCfg.maxHarvestPerCycle || 44, Math.round(pi.farmPlots * perPlot * fertilityMult));
+          addResource(state, 'food', harvest);
+          pi.soilFertility = clamp(pi.soilFertility - (fCfg.soilDecayPerHarvest || 12), fCfg.minSoilFertility || 35, 100);
+          pi.totalHarvests = (pi.totalHarvests || 0) + 1;
+          pi.lastHarvestDay = state.day;
+          pi.lastHarvestAmount = harvest;
+          addLog(state, 'ECOSYSTEM', '🌾 농지(' + pi.farmPlots + '구획) 수확 완료! 식량 +' + harvest + ' (토양 비옥도 ' + Math.round(pi.soilFertility) + '%)', ZONES.PLAZA);
+        }
+      }
     }
   }
 
@@ -5570,8 +5675,8 @@
         * outputMult;
 
       var out = roleSpec ? roleSpec.output : {};
-      var ecoForageMult = (state.ecosystem && state.ecosystem.forage < 30 && !state.ecosystem.marineFishingActive && !state.ecosystem.irrigationActive) ? 0.65 : 1.0;
-      var ecoForestMult = (state.ecosystem && state.ecosystem.forest < 30) ? 0.72 : 1.0;
+      var ecoForageMult = state.ecosystem ? computeEcoYieldMult(state.ecosystem.forage) : 1.0;
+      var ecoForestMult = state.ecosystem ? computeEcoYieldMult(state.ecosystem.forest) : 1.0;
       var purityWorkMult = (state.hygiene && state.hygiene.waterPurity < 45) ? 0.85 : 1.0;
       var primaryResMap = {
         FORAGER: 'food',
@@ -5596,12 +5701,12 @@
       }
       if (out.food) {
         addResource(state, 'food', out.food * (1 + wv.stats.dexterity * 0.06) * harvestMult * palaceFoodWaterBonus * techGatherBonus * workMult * ecoForageMult * purityWorkMult * getEquipMult(wv, 'foodMult') * getTraitMult(wv, 'gatherMult', 1.0));
-        if (state.ecosystem) state.ecosystem.forage = clamp(state.ecosystem.forage - ((Spec.vNext4 && Spec.vNext4.ecosystem.depletionHarvestCost.forage) || 1.2) * 0.45, 0, 100);
+        if (state.ecosystem) state.ecosystem.forage = clamp(state.ecosystem.forage - ((Spec.vNext4 && Spec.vNext4.ecosystem.depletionHarvestCost.forage) || 2.2) * 0.65, 0, 100);
       }
       if (out.water) addResource(state, 'water', out.water * (1 + wv.stats.dexterity * 0.06) * harvestMult * palaceFoodWaterBonus * weather.waterYieldMult * workMult * purityWorkMult * getEquipMult(wv, 'waterMult'));
       if (out.wood) {
         addResource(state, 'wood', out.wood * (1 + wv.stats.strength * 0.06) * techGatherBonus * workMult * ecoForestMult * getEquipMult(wv, 'woodMult'));
-        if (state.ecosystem) state.ecosystem.forest = clamp(state.ecosystem.forest - ((Spec.vNext4 && Spec.vNext4.ecosystem.depletionHarvestCost.wood) || 1.2) * 0.45, 0, 100);
+        if (state.ecosystem) state.ecosystem.forest = clamp(state.ecosystem.forest - ((Spec.vNext4 && Spec.vNext4.ecosystem.depletionHarvestCost.wood) || 2.4) * 0.65, 0, 100);
       }
       if (out.stone) addResource(state, 'stone', out.stone * (1 + wv.stats.strength * 0.06) * techGatherBonus * workMult * getEquipMult(wv, 'stoneMult'));
       if (out.fiber) addResource(state, 'fiber', out.fiber * workMult);
@@ -5624,7 +5729,10 @@
       state.craftPower = clamp((state.craftPower === undefined ? 10 : state.craftPower) + cpGain, 0, 100);
       if (out.stressRelief) peacekeeperCount += 1 + getEffectiveCharisma(state, wv) * 0.05;
 
-      wv.fatigue = clamp(wv.fatigue + Spec.survival.fatigueGainPerWork * getTraitMult(wv, 'fatigueGainMult', 1.0), 0, 100);
+      var distFatigueMult = (state.ecosystem && effectiveRole === ROLE_TYPES.WOODCUTTER)
+        ? computeEcoDistanceFatigueMult(state.ecosystem.forest)
+        : ((state.ecosystem && effectiveRole === ROLE_TYPES.FORAGER) ? computeEcoDistanceFatigueMult(state.ecosystem.forage) : 1.0);
+      wv.fatigue = clamp(wv.fatigue + Spec.survival.fatigueGainPerWork * distFatigueMult * getTraitMult(wv, 'fatigueGainMult', 1.0), 0, 100);
       tryAutonomousCrafting(state, wv, rng);
       if (wv.activity !== 'CRAFT') {
         if (repairedThisTurn) {
@@ -6501,6 +6609,9 @@
     getCraftedVaultCount: getCraftedVaultCount,
     addToCraftedVault: addToCraftedVault,
     removeFromCraftedVault: removeFromCraftedVault,
-    consumeItemForVillager: consumeItemForVillager
+    consumeItemForVillager: consumeItemForVillager,
+    computeEcoDistanceTier: computeEcoDistanceTier,
+    computeEcoYieldMult: computeEcoYieldMult,
+    computeEcoDistanceFatigueMult: computeEcoDistanceFatigueMult
   });
 });

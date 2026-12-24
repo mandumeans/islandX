@@ -1116,4 +1116,61 @@ function advanceDays(state, days, rng, autoAcceptVotes) {
   console.log('[PASS] 29. v2.13 (personal inventory, craftedVault give/swap/store, wild_cigarette manual & auto stress relief)');
 }
 
-console.log('\nALL 29 ENGINE UNIT TESTS PASSED!');
+// 30. v2.14: 비선형 자원 고갈 거리 단계(근→중→원) & 1차 산업 개간 농지/어업
+{
+  assert.strictEqual(Engine.computeEcoDistanceTier(80), 'NEAR');
+  assert.strictEqual(Engine.computeEcoDistanceTier(50), 'MID');
+  assert.strictEqual(Engine.computeEcoDistanceTier(15), 'FAR');
+
+  const yHigh = Engine.computeEcoYieldMult(100);
+  const yMid = Engine.computeEcoYieldMult(50);
+  const yLow = Engine.computeEcoYieldMult(15);
+  assert.strictEqual(yHigh, 1.0);
+  assert(yHigh > yMid && yMid > yLow && yLow < 0.35, 'Eco yield must diminish non-linearly: ' + [yHigh, yMid, yLow].join(','));
+  assert(Engine.computeEcoDistanceFatigueMult(80) < Engine.computeEcoDistanceFatigueMult(50));
+  assert(Engine.computeEcoDistanceFatigueMult(50) < Engine.computeEcoDistanceFatigueMult(15));
+
+  const rng = Engine.createRng(34001);
+  let s = Engine.createInitialState(REGIME_TYPES.DEMOCRACY, rng);
+  s.earlyMilestones.fireLit = true; s.earlyMilestones.shelterBuilt = true;
+  s.campfire = 80; s.nextVoteDay = 99;
+  s.resources.food = 60; s.resources.water = 60; s.resources.wood = 20;
+  s.villagers.forEach((v, i) => {
+    v.role = i < 5 ? ROLE_TYPES.WOODCUTTER : ROLE_TYPES.FORAGER;
+    v.fatigue = 5; v.stress = 10; v.hunger = 10; v.thirst = 10;
+    v.workDirective = Types.WORK_DIRECTIVES.WORK;
+  });
+  for (let d = 0; d < 10; d++) {
+    s.resources.wood = 10; s.resources.food = 40; s.resources.water = 60; s.campfire = 80;
+    s = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
+    if (s.phase === GAME_PHASES.PAUSED_BIRTH) s = Engine.dispatch(s, { type: ACTION_TYPES.RESOLVE_BIRTH, payload: { name: '검증', selectedTraitIds: [] } }, rng);
+    if (s.phase === GAME_PHASES.ENDED) break;
+  }
+  assert(s.ecosystem.forest < 65, 'Heavy woodcutting must push forest out of NEAR band, got ' + s.ecosystem.forest);
+  assert(s.logs.some(l => l.type === 'ECOSYSTEM' && l.message.includes('더 먼 숲')), 'Distance tier shift log must be recorded');
+
+  // 광장 해금 -> 농지 개간 -> 수확 주기 & 토양 비옥도 감소 -> 가뭄 감속 / 태풍 피해
+  s.unlockedZones.push(ZONES.PLAZA);
+  s.activeWeather = Types.WEATHER_TYPES.CLEAR;
+  s.weatherDaysLeft = 0;
+  let harvestsBefore = s.primaryIndustry.totalHarvests;
+  const fertInit = s.primaryIndustry.soilFertility;
+  for (let d = 0; d < 6 && s.primaryIndustry.totalHarvests === harvestsBefore; d++) {
+    s.resources.food = 40; s.resources.water = 60; s.campfire = 80;
+    s = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
+    if (s.phase === GAME_PHASES.PAUSED_BIRTH) s = Engine.dispatch(s, { type: ACTION_TYPES.RESOLVE_BIRTH, payload: { name: '검증', selectedTraitIds: [] } }, rng);
+    if (s.phase === GAME_PHASES.ENDED) break;
+  }
+  assert(s.primaryIndustry.farmPlots >= 1, 'PLAZA unlock must clear farm plots');
+  assert(s.primaryIndustry.totalHarvests > harvestsBefore, 'Farm crops must reach harvest cycle');
+  assert(s.primaryIndustry.soilFertility <= fertInit, 'Harvesting must draw soil fertility');
+
+  s.primaryIndustry.cropProgress = 70;
+  s.activeWeather = Types.WEATHER_TYPES.TYPHOON;
+  s.weatherDaysLeft = 2;
+  s = Engine.dispatch(s, { type: ACTION_TYPES.TICK }, rng);
+  assert(s.primaryIndustry.cropProgress < 70, 'Typhoon must damage farm cropProgress');
+  console.log('[PASS] 30. v2.14 (non-linear eco rings NEAR/MID/FAR, fatigue scaling, farm plot cycle & typhoon crop loss)');
+}
+
+console.log('\nALL 30 ENGINE UNIT TESTS PASSED!');

@@ -4308,25 +4308,46 @@
         "forest": 100,
         "forage": 100,
         "herbivores": 100,
-        "predators": 100
+        "predators": 100,
+        "fishStock": 100
       },
       "regen": {
-        "forest": 2.2,
-        "forage": 3.2,
-        "herbivores": 2.4,
-        "predators": 1.2
+        "forest": 1.5,
+        "forage": 1.8,
+        "herbivores": 2.2,
+        "predators": 1.2,
+        "fishStock": 2.0
       },
       "depletionHarvestCost": {
-        "wood": 1.8,
-        "forage": 1.6,
-        "hunt": 4.5
+        "wood": 2.4,
+        "forage": 2.2,
+        "hunt": 4.5,
+        "fish": 2.5
+      },
+      "distanceBands": {
+        "nearMin": 65,
+        "midMin": 30
       },
       "lowThreshold": 30,
       "overhuntHerbivoreBoomThreshold": 35,
-      "marineFishingThreshold": 45,
-      "marineFishingFoodYield": 3.6,
+      "marineFishingThreshold": 55,
+      "marineFishingFoodYield": 4.2,
+      "marineFishingMaxDaily": 5.5,
       "irrigationPalaceStage": 2,
       "farmFoodBonusPerBuilder": 3,
+      "farm": {
+        "maxPlots": 3,
+        "growthPerDayBase": 28,
+        "harvestPerPlot": 12,
+        "irrigationHarvestPerPlot": 16,
+        "maxHarvestPerCycle": 44,
+        "soilDecayPerHarvest": 12,
+        "soilRegenNormal": 3,
+        "soilRegenIrrigated": 6,
+        "minSoilFertility": 35,
+        "droughtGrowthMult": 0.35,
+        "typhoonCropLoss": 45
+      },
       "castawayDynamicMaxPopRatio": 0.72
     },
     "castawaySystem": {

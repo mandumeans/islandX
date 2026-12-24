@@ -201,6 +201,13 @@
       { x: 1960, y: 1160 }, { x: 2150, y: 1170 }
     ]
   };
+  var FOREST_RINGS = {
+    NEAR: [{ x: 520, y: 600 }, { x: 640, y: 560 }, { x: 420, y: 580 }],
+    MID: [{ x: 460, y: 420 }, { x: 620, y: 390 }, { x: 350, y: 440 }],
+    FAR: [{ x: 240, y: 220 }, { x: 410, y: 210 }, { x: 760, y: 230 }, { x: 260, y: 340 }]
+  };
+  var COAST_FISH_SPOTS = [{ x: 240, y: 1210 }, { x: 690, y: 1230 }];
+
   var REBEL_WORK_SPOTS = {
     FORAGE_FOOD: [{ x: 1850, y: 970 }, { x: 1900, y: 1080 }],
     FETCH_WATER: [{ x: 1960, y: 1210 }, { x: 2040, y: 1230 }],
@@ -597,7 +604,15 @@
     if (eEl && state.ecosystem) {
       var ecoPrefix = state.ecosystem.irrigationActive ? '🌾' : (state.ecosystem.marineFishingActive ? '🐟' : '🌲');
       var ecoPill = $('hud-eco-pill');
-      if (ecoPill) ecoPill.firstChild.textContent = ecoPrefix;
+      var tMap = { NEAR: '근', MID: '중', FAR: '원' };
+      var fTier = state.ecosystem.forestTier || (Engine.computeEcoDistanceTier ? Engine.computeEcoDistanceTier(state.ecosystem.forest) : 'NEAR');
+      var foTier = state.ecosystem.forageTier || (Engine.computeEcoDistanceTier ? Engine.computeEcoDistanceTier(state.ecosystem.forage) : 'NEAR');
+      if (ecoPill) {
+        ecoPill.firstChild.textContent = ecoPrefix;
+        var piInfo = state.primaryIndustry;
+        var farmTxt = (piInfo && piInfo.farmPlots > 0) ? (' · 농지 ' + piInfo.farmPlots + '구획(' + Math.round(piInfo.soilFertility || 0) + '%)') : '';
+        ecoPill.title = '산림 ' + Math.round(state.ecosystem.forest) + '%(' + (tMap[fTier] || fTier) + ') · 채집 ' + Math.round(state.ecosystem.forage) + '%(' + (tMap[foTier] || foTier) + ') · 어장 ' + Math.round(state.ecosystem.fishStock === undefined ? 100 : state.ecosystem.fishStock) + '%' + farmTxt;
+      }
       eEl.textContent = Math.round((state.ecosystem.forest + state.ecosystem.forage) / 2);
     }
     var tPill = $('hud-taboo-pill');
@@ -4169,6 +4184,38 @@
           lastStrikeSeqPlayed: 0
         };
 
+        // 개간 농지(밭) 3구획 비주얼 오브젝트
+        scene.farmPlotNodes = [];
+        scene.lastHarvestCount = 0;
+        var farmCoords = [
+          { x: 1140, y: 845 },
+          { x: 1240, y: 860 },
+          { x: 1340, y: 865 }
+        ];
+        farmCoords.forEach(function (fc) {
+          var fCont = scene.add.container(fc.x, fc.y).setDepth(Math.round(fc.y / 10)).setVisible(false);
+          var fBed = scene.add.ellipse(0, 4, 72, 34, 0x6b4423, 0.78);
+          var fFurrow = scene.add.graphics();
+          fFurrow.lineStyle(2, 0x472d16, 0.7);
+          fFurrow.lineBetween(-26, -3, 26, -3);
+          fFurrow.lineBetween(-28, 4, 28, 4);
+          fFurrow.lineBetween(-24, 11, 24, 11);
+          var fCrops = [-18, 0, 18].map(function (ox) {
+            return scene.add.text(ox, -4, '🌱', { fontSize: '14px' }).setOrigin(0.5);
+          });
+          var fLabel = scene.add.text(0, 22, '0%', {
+            fontSize: '10px',
+            fontFamily: 'Pretendard, Malgun Gothic, sans-serif',
+            color: '#e9f5db',
+            stroke: '#10181d',
+            strokeThickness: 3
+          }).setOrigin(0.5);
+          fCont.add([fBed, fFurrow]);
+          fCrops.forEach(function (c) { fCont.add(c); });
+          fCont.add(fLabel);
+          scene.farmPlotNodes.push({ container: fCont, crops: fCrops, label: fLabel, x: fc.x, y: fc.y });
+        });
+
         // 모닥불 야간 빛무리
         scene.fireGlowOuter = scene.add.circle(480, 1070, 190, 0xff9f43, 0).setDepth(15);
         scene.fireGlowInner = scene.add.circle(480, 1070, 105, 0xffd166, 0).setDepth(15);
@@ -4500,11 +4547,22 @@
             return;
           }
           if (v.activity === 'FORAGE_FOOD') {
-            var foSpots = ZONE_SPOTS.FOREST || ZONE_SPOTS.COAST;
+            var foTier = (state.ecosystem && state.ecosystem.forageTier) || (Engine.computeEcoDistanceTier ? Engine.computeEcoDistanceTier(state.ecosystem ? state.ecosystem.forage : 100) : 'NEAR');
+            var useFishingSpot = Boolean(state.ecosystem && state.ecosystem.marineFishingActive && Math.random() < 0.35);
+            var foSpots = useFishingSpot ? COAST_FISH_SPOTS : (FOREST_RINGS[foTier] || ZONE_SPOTS.FOREST);
             var foChosen = foSpots[Math.floor(Math.random() * foSpots.length)];
             n.targetX = foChosen.x + (Math.random() - 0.5) * 44;
             n.targetY = foChosen.y + (Math.random() - 0.5) * 32;
             n.liveAction = 'FORAGE_FOOD';
+            return;
+          }
+          if (v.role === ROLE_TYPES.WOODCUTTER || v.activity === 'CHOP_WOOD') {
+            var wTier = (state.ecosystem && state.ecosystem.forestTier) || (Engine.computeEcoDistanceTier ? Engine.computeEcoDistanceTier(state.ecosystem ? state.ecosystem.forest : 100) : 'NEAR');
+            var wRing = FOREST_RINGS[wTier] || ZONE_SPOTS.FOREST;
+            var wPick = wRing[Math.floor(Math.random() * wRing.length)];
+            n.targetX = wPick.x + (Math.random() - 0.5) * 44;
+            n.targetY = wPick.y + (Math.random() - 0.5) * 32;
+            n.liveAction = 'CHOP_WOOD';
             return;
           }
           if (v.activity === 'FETCH_WATER') {
@@ -4603,6 +4661,10 @@
           scene.wasFireLit = Boolean(st.earlyMilestones && st.earlyMilestones.fireLit);
           scene.wasShelterBuilt = Boolean(st.earlyMilestones && st.earlyMilestones.shelterBuilt);
           scene.lastShelterCollapses = (st.earlyMilestones && st.earlyMilestones.shelterCollapses) || 0;
+          if (scene.farmPlotNodes) {
+            scene.farmPlotNodes.forEach(function (fn) { fn.container.setVisible(false); });
+            scene.lastHarvestCount = 0;
+          }
           if (scene.nightOverlay) scene.nightOverlay.setFillStyle(0x0b1630, 0);
           if (scene.weatherOverlay) scene.weatherOverlay.setFillStyle(0x000000, 0);
           scene.syncState(st);
@@ -4835,6 +4897,25 @@
           }
 
           // 태풍 소용돌이 액터 활성화 동기화
+          if (scene.farmPlotNodes && st.primaryIndustry) {
+            var piSync = st.primaryIndustry;
+            var cropPct = Math.min(100, Math.round(piSync.cropProgress || 0));
+            var cropGlyph = (st.activeWeather === WEATHER_TYPES.DROUGHT || st.activeWeather === WEATHER_TYPES.TYPHOON)
+              ? '🥀'
+              : (cropPct >= 85 ? '🌾' : (cropPct >= 40 ? '🌿' : '🌱'));
+            scene.farmPlotNodes.forEach(function (fn, idx) {
+              var vis = idx < (piSync.farmPlots || 0);
+              fn.container.setVisible(vis);
+              if (vis) {
+                fn.crops.forEach(function (c) { c.setText(cropGlyph); });
+                fn.label.setText(cropPct + '% · ' + Math.round(piSync.soilFertility || 0));
+              }
+            });
+            if ((piSync.totalHarvests || 0) > (scene.lastHarvestCount || 0)) {
+              scene.lastHarvestCount = piSync.totalHarvests || 0;
+              scene.spawnFloat(1240, 825, '+🌾 ' + (piSync.lastHarvestAmount || 0), '#ffd166');
+            }
+          }
           if (scene.typhoonActor) {
             var isTyNow = st.activeWeather === WEATHER_TYPES.TYPHOON || (st.activeIncident && st.activeIncident.id === 'inc_typhoon');
             if (isTyNow && st.phase !== GAME_PHASES.ENDED) {
