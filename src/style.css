@@ -1805,3 +1805,67 @@ dialog.modal-work {
     width: 88px;
   }
 }
+
+dialog.modal-birth {
+  width: min(620px, 94vw);
+  max-height: 90vh;
+  max-height: 90dvh;
+  padding: 18px 20px;
+}
+
+.modal-birth .trait-grid {
+  gap: 9px;
+}
+
+.modal-birth .birth-trait-btn {
+  padding: 10px 12px;
+  gap: 5px;
+}
+
+.modal-birth .birth-rarity-tag {
+  font-size: 11px;
+}
+
+.modal-birth .birth-prob-pill {
+  font-size: 10.5px;
+  padding: 2px 6px;
+}
+
+.modal-birth .birth-trait-title {
+  font-size: 13.5px;
+}
+
+.modal-birth .birth-src-meta {
+  font-size: 11px;
+}
+
+.modal-birth .birth-trait-desc {
+  font-size: 11.5px;
+  line-height: 1.38;
+}
+
+.modal-birth .birth-src-legend {
+  font-size: 11.5px;
+  margin: 0 0 9px;
+}
+
+.modal-birth .birth-prob-row {
+  font-size: 12.5px;
+  margin: 10px 0 6px;
+}
+
+.modal-birth .risk-meter {
+  height: 12px;
+  margin-bottom: 12px;
+}
+
+.modal-birth #btn-birth-confirm {
+  padding: 11px !important;
+  font-size: 14px;
+}
+
+@media (max-width: 460px) {
+  .modal-birth .trait-grid {
+    grid-template-columns: 1fr;
+  }
+}
