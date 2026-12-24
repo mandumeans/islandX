@@ -326,7 +326,7 @@
   * **야생 숙련도(`wildernessSkill`, `0→100`)**: 초기 효율 `0.72x`에서 일일 적응·시행착오·마일스톤·조합 발견으로 `1.0x`까지 성장. 불 피우기/첫 거처 완성 시 전원 스트레스·피로·신앙 보상 및 Phaser 3 첫 불꽃(`Back.easeOut`)·거처 붕괴 흔들림 연출, HUD 꺼진 모닥불 표시(`.fire-unlit`) 연동.
 * **v2.12 (2026-12-24)**:
   * **솜씨(`dexterity`) 기반 극적 난이도 상향**: `computeFireChance`·`computeShelterBuildChance`·`computeShelterCollapseChance` 도입. 첫 불 피우기 기본 성공률 `6%`(`+2.5%/솜씨`, 실패당 `+9%`, 최대 6회 실패 후 확정), 우천 `0.45x`, `NIMBLE_HANDS`/`INVENTIVE`/`CLUMSY` 형질 보정 적용. 첫 거처도 솜씨 판정 실패 시 서툰 지연(`+6%`) 또는 붕괴(`-28%`, 최대 3회) 발생.
-  * **생존 이정표 컷씬 모달(`#modal-milestone-cutscene`)**: 첫 모닥불 점화·첫 거처 완공 시 일시정지형 컷씬 모달(스킵 가능·시도/붕괴 횟수·솜씨 배지·현장 카메라 이동) 출력. `scripts/process-assets.py`에 `cutscene_first_fire`/`cutscene_first_shelter` 자동 번들 슬롯 연결(현재 Nano Banana `gemini-nano-banana-3` 서버 503으로 일러스트 PNG 생성 대기 중, 미생성 시 깨짐 없이 텍스트 모달로 깔끔 표시).
+  * **생존 이정표 컷씬 모달(`#modal-milestone-cutscene`)**: 첫 모닥불 점화·첫 거처 완공 시 일시정지형 컷씬 모달(스킵 가능·시도/붕괴 횟수·솜씨 배지·현장 카메라 이동) 출력. Nano Banana 16:9 픽셀 아트 일러스트 2종(`cutscene_first_fire`, `cutscene_first_shelter`) 생성 및 `src/assets-bundle.js` Zero-CORS 번들링 완료.
 * **v2.13 (2026-12-24)**:
   * **개인 인벤토리 & 생산품 보관함(`craftedVault`)**: 생존자별 장착 3슬롯(`도구`/`무기`/`장신구`) + 개인 주머니 `6칸` 인벤토리 탭(`#tab-vil-inv`)과 공용 **`📦 생산품 보관함`(`#modal-vault`, 하단 독 버튼·공방 클릭 연동)**을 추가. 한도 `16`(광장 해금 `+20`, 고지대 금고 `+20`).
   * **스트레스 해소 기호품 3종 추가**: **`🚬 야생 잎담배`(`wild_cigarette`, 스트레스 `-18`·피로 `-6`·체력 `-2`)**, **`🍷 야생 과실주`(`berry_wine`, 스트레스 `-22`·인간성 `+3`·피로 `+5`)**, **`🪈 조개 피리`(`shell_flute`, 장신구 슬롯, 스트레스 증가 `-20%`·신앙 `+4`)**.

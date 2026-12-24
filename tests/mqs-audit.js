@@ -149,7 +149,8 @@ for (const key of [
   'island_map_bg', 'spritesheet_clean', 'spritesheet_female_clean', 'spritesheet_props_clean',
   'spritesheet_rebel_clean', 'ending_palace_art', 'ending_raft_art',
   'cutscene_disease_eradication', 'ending_collapse_art', 'ending_legend_art',
-  'cutscene_rebel_secession', 'cutscene_tiger_hunt', 'cutscene_typhoon'
+  'cutscene_rebel_secession', 'cutscene_tiger_hunt', 'cutscene_typhoon',
+  'cutscene_first_fire', 'cutscene_first_shelter'
 ]) {
   const uri = Bundle[key];
   assert(uri && uri.startsWith('data:image/png;base64,'), 'Invalid URI: ' + key);
