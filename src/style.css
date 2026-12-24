@@ -214,6 +214,14 @@ html, body {
   gap: 5px;
 }
 
+.roster-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: inherit;
+}
+
 .colony-dir-bar {
   display: grid;
   grid-template-columns: 1.45fr 1fr 1fr 1fr;
@@ -2000,6 +2008,27 @@ dialog.modal-work {
     bottom: max(76px, calc(env(safe-area-inset-bottom) + 70px));
     width: 96px;
     gap: 3px;
+    pointer-events: none;
+  }
+
+  .roster-panel,
+  .roster-toggle {
+    pointer-events: auto;
+  }
+
+  .roster-toggle {
+    align-self: flex-end;
+    flex-shrink: 0;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    background: var(--panel-bg);
+    white-space: nowrap;
+    touch-action: manipulation;
+  }
+
+  .roster-toggle[aria-expanded="false"] + .roster-panel {
+    display: none;
   }
 
   .colony-dir-bar {

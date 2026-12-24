@@ -3624,6 +3624,13 @@
     $('btn-zoom-out').addEventListener('click', function () { if (activeScene) activeScene.adjustZoom(-0.18); });
     $('btn-zoom-fit').addEventListener('click', function () { if (activeScene) activeScene.zoomFit(); });
 
+    var rosterToggle = $('btn-roster-toggle');
+    rosterToggle.addEventListener('click', function () {
+      var expanded = rosterToggle.getAttribute('aria-expanded') === 'false';
+      rosterToggle.setAttribute('aria-expanded', String(expanded));
+      rosterToggle.textContent = expanded ? '명단 접기' : '명단 펼치기';
+    });
+
     var fsBtn = $('btn-mobile-fullscreen');
     var rotBtn = $('btn-mobile-rotate');
     function getFullscreenEl() {

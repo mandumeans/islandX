@@ -83,13 +83,16 @@
 
       <!-- 우측 생존자 로스터 & 전체 행동 지침 -->
       <div class="roster-wrap hud-interactive">
-        <div id="colony-directive-bar" class="colony-dir-bar" title="전체 행동 지침">
-          <button class="hud-btn dir-btn active" data-colony-dir="AUTO" title="전체 자율">🤖 자율</button>
-          <button class="hud-btn dir-btn" data-colony-dir="SURVIVE" title="전체 생존 집중">🛡</button>
-          <button class="hud-btn dir-btn" data-colony-dir="WORK" title="전체 근무">⚒</button>
-          <button class="hud-btn dir-btn" data-colony-dir="REST" title="전체 휴식">💤</button>
+        <button id="btn-roster-toggle" class="hud-btn roster-toggle mobile-only" type="button" aria-expanded="true" aria-controls="roster-panel">명단 접기</button>
+        <div id="roster-panel" class="roster-panel">
+          <div id="colony-directive-bar" class="colony-dir-bar" title="전체 행동 지침">
+            <button class="hud-btn dir-btn active" data-colony-dir="AUTO" title="전체 자율">🤖 자율</button>
+            <button class="hud-btn dir-btn" data-colony-dir="SURVIVE" title="전체 생존 집중">🛡</button>
+            <button class="hud-btn dir-btn" data-colony-dir="WORK" title="전체 근무">⚒</button>
+            <button class="hud-btn dir-btn" data-colony-dir="REST" title="전체 휴식">💤</button>
+          </div>
+          <aside id="survivor-roster" class="roster-rail" aria-label="생존자 목록"></aside>
         </div>
-        <aside id="survivor-roster" class="roster-rail" aria-label="생존자 목록"></aside>
       </div>
 
       <!-- 좌하단 엄지 컨트롤 -->
